@@ -1427,3 +1427,42 @@ func test_a_loss_keeps_one_token_for_the_planned_cast_before_shooting() -> void:
 	assert_int(int(door["core_ran"])).is_equal(1)
 	assert_bool((door["rolls"] as Array).any(func(r: String) -> bool:
 		return r.contains("|attack|") and not r.begins_with("cast|"))).is_true()
+
+
+func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot() -> void:
+	var strict := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "bz", "name": "Rifles", "models": 3,
+		"rules": [], "z_step_in": 1.3}, true), RIFLE.merged({"count": 3}, true))
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "daemons_of_war", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE.merged({"x_in": 16.0}, true), {})
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.casts_current = 1
+	var cast := {"caster": hero, "caster_unit": host, "name": "Terrifying Fury", "spell": TERRIFYING_FURY, "targets": [foe],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Shaman)", "interference_open": false,
+		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"unit": host, "action": AiDecision.Action.ADVANCE, "moved": true, "target": foe, "casts": [cast]}
+	SoloHarness.record_spell_mod(_main, host, "Great Musician", {"modifier": {"advance_in": 2, "rush_in": 2}, "duration": "once"})
+	_main._solo_core_ai_h = CoreActivation.capture(_main, true)
+	hero.spend_caster_points(1)
+	for model: ModelInstance in host.models + hero.models:
+		var start: Vector3 = model.node.global_position
+		model.node.global_position += Vector3(8.0 * 0.0254, 0, 0)
+		_main.solo_controller.last_move_paths.append({"model": model, "path": [start, model.node.global_position]})
+	(host.models[0] as ModelInstance).is_alive = false
+	(host.models[2] as ModelInstance).is_alive = false
+	host.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+	SoloHarness.spend_once_kind(_main, host, ["speed"])
+	_main.seed_tray_rng(5)
+	var runs_before := CoreActivation.ai_runs
+	var takes := CoreActivation.takes_ai_activation(_main, host, report)
+	await _main._solo_ai_casts(host, report, takes)
+	await _main._run_ai_shooting(report)
+	SoloHarness.release_ai_board(_main, _main._solo_core_ai_h)
+	GraphicsSettings.enforce_movement_limit = strict
+	assert_bool(takes).is_true()
+	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_zero()
+	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
+	assert_bool(bool(report.get("volley_fired", false))).is_true()

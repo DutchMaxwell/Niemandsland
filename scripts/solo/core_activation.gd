@@ -655,7 +655,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1, 
 			if not replay.is_empty():
 				_refresh_figures(plain, replay.form)
 			stamped["form"] = plain
-	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
+	var h := _capture_standing_on(sc, start if not replay.is_empty() or has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main) if replay.is_empty() else replay.mods,
 			"figures": _living_figures(main), "form": stamped.get("form", last_plain)}
@@ -3242,14 +3242,12 @@ static func dump_legacy() -> void:
 ## core would pool, keeps the whole activation on the table (false before any die).
 static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array = [],
 		owns_dangerous := false, rest: Array = []) -> bool:
-	if bool(report.get("through_refused", false)):
-		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
 	# A player can remove a figure while the computer walks. Replay the walk from its start with the survivors
 	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
 	var original := _once_seen
 	var board := ai_board_for(main, unit, h)
 	var core := _board_core
-	var took := await _run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
+	var took := await run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
 	if board != h and board != 0:
 		core.release(board)
 		if _once_seen.h == board:
@@ -3257,15 +3255,18 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	return took
 
 
-## The caller owns both handles when the answer differs. Instinctive needs this same board before aiming.
+## The caller owns both handles when the answer differs.
 static func ai_board_for(main, unit: GameUnit, h: int) -> int:
 	if h == 0 or h != _once_seen.h or _once_seen.figures == _living_figures(main):
 		return h
 	return capture(main, true, unit, -1, _once_seen)
 
 
-static func _run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
+## The AI body already refreshed its board. Direct callers of run_ai borrow a board for one call.
+static func run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
 		owns_dangerous: bool, rest: Array) -> bool:
+	if bool(report.get("through_refused", false)):
+		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
 	var kind := int(report.get("action", -1))
 	var reported := int(report.get("dangerous_dice", report.get("dangerous_models", 0)))
 	var paid := bool(report.get("core_paid", false))   # D-PAR3 15b: recaptured after the table's start, test, casts and beats

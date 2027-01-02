@@ -7366,11 +7366,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var order: Array = []
 	var unshootable: Dictionary = {}   # P4.D-13c: target unit_id -> true, one line each
 	# Instinctive: the core says once which enemies this volley may not aim at, or it refuses the whole of it.
-	if not report.get("table_paid", false) and CoreActivation.has_instinctive(unit):
-		var board := CoreActivation.ai_board_for(self, unit, _solo_core_ai_h)
-		if board != _solo_core_ai_h:
-			solo_controller._core_node_ready().release(_solo_core_ai_h)
-			_solo_core_ai_h = board
+	_solo_ai_board_for(unit, report)
 	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
 		_side_units_for_slot(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
 		0 if report.get("table_paid", false) else _solo_core_ai_h).get("refused", {})   # the board the core judges on; paid: rebuilt
@@ -7501,6 +7497,24 @@ func _solo_flush_volley_note(report: Dictionary) -> void:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
+## Keep one board for the cast probe, aim and shot, even if a figure was removed during the walk.
+## After separate casts or beats the volley needs their results, so only then take a fresh board.
+func _solo_ai_board_for(unit: GameUnit, report: Dictionary, target: GameUnit = null) -> int:
+	var paid := CoreActivation.recapture_due(self, unit, report, target)
+	if report.get("table_paid", false) and not paid:
+		return _solo_core_ai_h
+	var board := CoreActivation.capture(self, true, unit) if paid else CoreActivation.ai_board_for(self, unit, _solo_core_ai_h)
+	if board == 0:
+		# Keep the original handle. It cannot resolve a volley whose casts were paid separately.
+		return 0 if paid else _solo_core_ai_h
+	if board != _solo_core_ai_h:
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = board
+	if paid:
+		report["core_paid"] = true
+	return board
+
+
 ## One-core cast door (CC-13a, one-core-cast K1): the AI body's cast slot. With the activation taken, a dry probe asks the core first
 ## (before any die): taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley);
 ## refused -> the table pays the Dangerous test the body left to the core and from here on the activation's pre-volley part
@@ -7513,6 +7527,7 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 	CoreActivation.cast_seen += 1
 	_solo_ai_cast_pools(report)
 	if core_takes:
+		_solo_ai_board_for(unit, report)
 		if CoreActivation.probe_casts(self, unit, report):
 			CoreActivation.cast_taken += 1
 			report["cast_door"] = true
@@ -7578,12 +7593,9 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
 	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
 		or report.has("core_surprise") or report.has("core_turn")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
-	if CoreActivation.recapture_due(self, unit, report, target):   # D-PAR3 15b: the board with the table's casts and beats on it
-		solo_controller._core_node_ready().release(_solo_core_ai_h)
-		_solo_core_ai_h = CoreActivation.capture(self, true, unit)
-		report["core_paid"] = true
-	if _solo_core_ai_h != 0 and (target != null or owed) \
-			and await CoreActivation.run_ai(self, unit, report, target, _solo_core_ai_h, shots, owed, rest):
+	var board := _solo_ai_board_for(unit, report, target)
+	if board != 0 and (target != null or owed) \
+			and await CoreActivation.run_ai_on_board(self, unit, report, target, board, shots, owed, rest):
 		if report.erase("core_dangerous"):
 			report["core_took_dangerous"] = true
 		report.erase("core_through")

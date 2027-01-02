@@ -551,6 +551,7 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "base_turns", "in_cover", "s
 	"cmd_musician", "carried_rules",   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
 	"caster_bearer", "caster_committed",   # the Caster Group bearer's live slot (-1 cleared) and first-cast lock
 	"speed_debuff", "model_numbers"]   # Live slots and stable card numbers
+## Keep the per-model keys in CoreActivation._refresh_figures in sync with this form.
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).
