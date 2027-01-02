@@ -560,3 +560,56 @@ fn ordinary_and_split_preview_redirect_to_the_last_hero() {
     check_rifle_split(&st, &units, seams, 1, false);
     check_preview(&st, &units, seams, false, 1.);
 }
+
+fn small_host(shooting: bool) -> (State, Vec<UnitStatic>, Seams, usize) {
+    let (mut st, mut units, seams) = table(BASES);
+    let (host, hero, single, wall, side) = if shooting { (0, 1, 2, 3, 1.) } else { (2, 3, 0, 1, -1.) };
+    stand(&mut st, host, 0., FRAC_PI_2, 32.);
+    stand(&mut st, hero, -0.10 * side, FRAC_PI_2, 50.);
+    join(&mut st, host, hero);
+    stand(&mut st, single, side * 0.32, FRAC_PI_2, 32.);
+    stand(&mut st, wall, side * 0.16, 0., 40.);
+    st.player[wall] = st.player[0];
+    units[0].shoot[0].range = 12;
+    (st, units, seams, wall)
+}
+
+#[test]
+fn small_host_cannot_borrow_height_for_shots() {
+    for shooting in [true, false] {
+        let (mut st, units, seams, wall) = small_host(shooting);
+        check_preview(&st, &units, seams, false, 0.);
+        st.positions[wall][0][2] = 0.2;
+        check_preview(&st, &units, seams, true, 0.);
+    }
+}
+
+#[test]
+fn small_host_cannot_borrow_height_for_spells() {
+    for casting in [true, false] {
+        let (mut st, mut units, seams, wall) = small_host(casting);
+        units[0].spells = vec![Spell { name: "bolt".into(), status: "modeled".into(), threshold: 1,
+            range_in: 12., target_count: 1, effect_kind: "damage".into(), effect_hits: 3,
+            needs_los: true, ..Default::default() }];
+        let terrain = Terrain::default();
+        assert_eq!(caster_group_pairs(&units, &st, 0, seams, Some(&terrain)), 0);
+        st.positions[wall][0][2] = 0.2;
+        assert_eq!(caster_group_pairs(&units, &st, 0, seams, Some(&terrain)), 1);
+    }
+}
+
+#[test]
+fn snapshot_aim_passes_the_blocked_hero_for_a_clear_enemy() {
+    use sight::{SnapModel, SightAsk};
+    let small = SnapModel { r: 0.016, w_mm: -32., d_mm: 32., ..Default::default() };
+    let hero = SnapModel { p: [0.30, 0., 0.], member: 1, ..small };
+    let tall = SnapModel { p: [0.43, 0., 0.], r: 0.025, w_mm: -50., d_mm: 50., ..small };
+    let clear = SnapModel { p: [0.29, 0., 0.15], ..small };
+    let wall = sight::Blocker { cyl: sight::Cyl { c: [0.15, 0.], r: 0.02, y0: 0., y1: sight::height_in_for_base_mm(40.) * IN2M }, unit: 3, aircraft: false };
+    let ask = SightAsk { reach_in: 12., rules_epoch: BASES, ..Default::default() };
+    let candidates = [&[tall, hero][..], &[clear][..]];
+    let pick = |walls: &[sight::Blocker]| candidates.iter().position(|target|
+        sight::sighted_in_snapshot(&[small], target, &ask, &[], walls, |_| false, None) > 0);
+    assert_eq!(pick(&[wall]), Some(1));
+    assert_eq!(pick(&[]), Some(0));
+}
