@@ -31,7 +31,7 @@ use crate::geom::V3;
 use crate::state::State;
 use crate::terrain::Terrain;
 
-/// Most stored answers per process; an overflow drops them all.
+/// Most stored answers per thread; an overflow drops them all.
 pub const MAX_ENTRIES: usize = 1_500;
 
 /// Every argument of `plain_move` (floats as bit patterns).
@@ -99,13 +99,14 @@ pub fn begin_game() {
 
 /// Keeps every walk worked out while it lives: one decision of the search asks for the same walk more than once (an Advance with and
 /// without a shot, and the sieve's best moves again as leaves). Inside a game-scoped memo it changes nothing.
+/// The pointer keeps it on the thread whose memo it arms and empties.
 #[must_use]
-pub struct OneDecision(bool);
+pub struct OneDecision(bool, std::marker::PhantomData<*const ()>);
 
 pub fn one_decision() -> OneDecision {
     let own = !MEMO.with(|m| m.borrow().armed);
     if own { begin_game(); }
-    OneDecision(own)
+    OneDecision(own, std::marker::PhantomData)
 }
 
 impl Drop for OneDecision {

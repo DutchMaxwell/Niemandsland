@@ -4023,12 +4023,12 @@ pub(crate) mod tests {
         memo_probe(&z, &t, 0, dest, band, true, true, g, 0, &ran);
         memo_probe(&nz, &t, 0, dest, band, true, true, g, 0, &ran);
         assert_eq!(hits(), before, "0.0 vs -0.0 in positions must miss");
-        for z in [0.0, -0.0] {
+        for (what, facing_rad, anchor) in [("the base pose", 0.0, [0.0; 3]), ("facing", -0.0, [0.0; 3]), ("anchor", 0.0, [0.0, 0.0, -0.0])] {
             let mut s2 = base.clone();
-            s2.regiment = vec![Some(crate::state::RegimentPose { facing_rad: z, anchor: [0.0; 3], frontage: 5, start_models: 10 })];
+            s2.regiment = vec![Some(crate::state::RegimentPose { facing_rad, anchor, frontage: 5, start_models: 10 })];
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
+            assert_eq!(hits(), before, "0.0 vs -0.0 in a block's {what} must miss");
         }
-        assert_eq!(hits(), before, "0.0 vs -0.0 in a block's facing must miss");
         crate::mv::plain_memo::disarm();
     }
 
@@ -4058,19 +4058,21 @@ pub(crate) mod tests {
         crate::mv::plain_memo::disarm();
     }
 
-    /// The store has an upper bound: one question more than it holds drops all of them.
+    /// The store has an upper bound: full it still answers, and one question more than it holds drops all of them.
+    /// Counted by the memo itself, because a debug build works every hit out again.
     #[test]
     fn plain_memo_never_holds_more_than_its_bound() {
-        use crate::mv::plain_memo::{disarm, one_decision, MAX_ENTRIES};
+        use crate::mv::plain_memo::{disarm, one_decision, stats, MAX_ENTRIES};
         let (state, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
+        let hits_after = |k: usize| { memo_probe(&state, &t, 0, dest, band + k as f64, true, true, 0, 0, &ran); stats().1 };
         disarm();
         let _kept = one_decision();
-        for k in 0..=MAX_ENTRIES {
-            memo_probe(&state, &t, 0, dest, band + k as f64, true, true, 0, 0, &ran);
-        }
-        memo_probe(&state, &t, 0, dest, band, true, true, 0, 0, &ran);
-        assert_eq!(ran.get() as usize, MAX_ENTRIES + 2, "the first question was dropped with the rest");
+        assert_eq!((0..MAX_ENTRIES).map(hits_after).max(), Some(0), "the premise: every question is another one");
+        assert_eq!(hits_after(0), 1, "full, the store still knows the first question");
+        assert_eq!(hits_after(MAX_ENTRIES), 1, "one question more is a new one");
+        assert_eq!(hits_after(MAX_ENTRIES), 2, "and it is kept");
+        assert_eq!(hits_after(0), 2, "the first question was dropped with the rest");
     }
 
     /// A board that changes is another board: every way to change one gives it a new id.
