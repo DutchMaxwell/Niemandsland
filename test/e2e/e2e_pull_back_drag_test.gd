@@ -355,6 +355,40 @@ func test_the_next_question_keeps_its_drag(by_reset: bool, test_parameters := [[
 	assert_float(float(str(answers.get(second)).get_slice(":", 1).get_slice(",", 0)) / INCH - stood[second][0].x).override_failure_message(str(answers)).is_equal_approx(2.0, 0.1)
 
 
+## Two push questions in one frame: the first is cancelled and the second starts before the first wakes. The first answers skip
+## once; the second keeps its rings and is still asked, answered by a real drop.
+func test_the_next_push_question_keeps_its_rings() -> void:
+	await _table("H")
+	var first := _t.unit("gf", 1, "First", 1, 1, -10.0, 0.0)
+	var second := _t.unit("gf", 1, "Second", 1, 1, 10.0, 0.0)
+	var answers: Array = []
+	var ask := func(target: GameUnit) -> void:
+		answers.append([target, await CoreActivation.pick_push_spot(_t.main, target)])
+	ask.call(first)
+	var key: String = str(_t.main._solo_owner_cancel.keys().back())
+	(_t.main._solo_owner_cancel[key] as Callable).call()
+	ask.call(second)
+	var rings: Array = (CoreActivation.push_pick.get("rings", []) as Array).duplicate()
+	await _frames(5)
+	var live := func() -> int:
+		return rings.filter(func(r: Variant) -> bool: return is_instance_valid(r) and not (r as Node).is_queued_for_deletion()).size()
+	var got := func(target: GameUnit) -> Array:
+		return answers.filter(func(a: Array) -> bool: return a[0] == target).map(func(a: Array) -> String: return str(a[1]))
+	assert_array(got.call(first)).override_failure_message(str(answers)).is_equal(["skip"])
+	assert_bool(CoreActivation.push_pick.is_empty()).override_failure_message("the second question ended with the first: %s" % [answers]).is_false()
+	assert_int(live.call()).override_failure_message("the first took the second's rings: %s" % [answers]).is_equal(rings.size())
+	var node: Node3D = (second.get_alive_models()[0] as ModelInstance).node
+	var from := node.global_position
+	var to := from + Vector3(1.0 * INCH, 0, 0)
+	node.global_position = to
+	await SoloHarness.drop(_t.main, [{"node": node, "inches": 1.0, "from_raw": from,
+		"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)])}])
+	await _frames(5)
+	assert_array(got.call(second)).override_failure_message(str(answers)).is_equal(["0:%f,%f,%f" % [to.x, to.y, to.z]])
+	assert_bool(CoreActivation.push_pick.is_empty()).override_failure_message("the answered second question still stands").is_true()
+	assert_int(live.call()).override_failure_message("the second question left its rings").is_equal(0)
+
+
 ## R is still held when the player answers: the turn ends with the answer, whichever way it comes. Nothing turns afterwards, not when the
 ## mouse moves on and not when the key comes up.
 func test_an_answer_ends_a_held_turn(how: String, group: bool, test_parameters := [["Confirm place", false], ["Stay", false], ["Move for me", false],
@@ -520,8 +554,7 @@ func test_the_lone_charger_drags_its_own_way_back_after_the_pile_in(seat: String
 		for b in _t.main.find_children("*", "Button", true, false):
 			if (b as Button).is_visible_in_tree() and (b as Button).text == "Strike back":
 				(b as Button).pressed.emit()
-		if SoloHarness.model_pick_open(_t.main):   # a save failed: the wound needs its model
-			SoloHarness.click_model_pick(_t.main, foe, 0)
+		SoloHarness.wound_pick(_t.main)   # a save failed: the wound needs its model
 		await get_tree().process_frame
 	assert_bool(CoreActivation.replace_pick.is_empty()).override_failure_message("no pull-back asked: %s" % [_t.lines.slice(-8)]).is_false()
 	var band := float(CoreActivation.replace_pick.get("band", 0.0))

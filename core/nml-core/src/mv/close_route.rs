@@ -52,6 +52,26 @@ pub fn pseg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     dist(p, [a[0] + ab[0] * t, a[1] + ab[1] * t])
 }
 
+/// The margin of `apart`, inches: a wall is measured in f32.
+const NEAR_GUARD_IN: f64 = 0.001;
+
+/// Do the boxes round `a` and `b` lie further than `within` apart on one axis? Then so do the two, and nothing has to be measured.
+/// A point is the segment from itself to itself.
+fn apart(a: &Seg, b: &Seg, within: f64) -> bool {
+    let beyond = |a: &Seg, b: &Seg, k: usize| a[0][k].min(a[1][k]) - b[0][k].max(b[1][k]) > within + NEAR_GUARD_IN;
+    (0..2).any(|k| beyond(a, b, k) || beyond(b, a, k))
+}
+
+/// Does a base of radius `r` at `c` overlap the base `o`?
+fn on_disc(c: [f64; 2], r: f64, o: &Disc) -> bool {
+    !apart(&[c; 2], &[o.c; 2], o.r + r) && dist(c, o.c) - o.r - r < -OVERLAP_TOL_IN
+}
+
+/// Does a base of radius `r` at `c` stand at the wall `w`, nearer than the route keeps?
+fn at_wall(c: [f64; 2], r: f64, w: &Seg) -> bool {
+    !apart(&[c; 2], w, r + WALL_CLEAR_IN) && pseg(c, w[0], w[1]) < r + WALL_CLEAR_IN
+}
+
 /// What the unit's one Dangerous test (GF / AoF 3.6.1, Dangerous and Unstable Terrain) opens on a charge's way.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub enum Toll {
@@ -82,8 +102,8 @@ impl Ground<'_> {
     /// May a base of radius `r` stand at `c`: on the board (`half` = half the table), clear of every disc and wall, not on
     /// a house, and (a walker) not on forbidden ground?
     pub fn spot_legal(&self, c: [f64; 2], r: f64, discs: &[Disc], walls: &[Seg], houses: &[Seg], half: [f64; 2]) -> bool {
-        let off = |w: &Seg| pseg(c, w[0], w[1]) < r + WALL_CLEAR_IN;
-        c[0].abs() <= half[0] - r && c[1].abs() <= half[1] - r && !discs.iter().any(|o| dist(c, o.c) - o.r - r < -OVERLAP_TOL_IN)
+        let off = |w: &Seg| at_wall(c, r, w);
+        c[0].abs() <= half[0] - r && c[1].abs() <= half[1] - r && !discs.iter().any(|o| on_disc(c, r, o))
             && !walls.iter().any(off) && !self.t.solid_at(c[0], c[1]) && !houses.iter().any(off) && (self.flying || self.ground_ok(c))
     }
 
@@ -97,8 +117,8 @@ impl Ground<'_> {
     /// does not block leaving it), and a walker's ground allowed along it: the whole base, or its centre every `TERRAIN_STEP_IN`.
     /// `gone` = the inches of the way before it.
     pub fn leg_clear(&self, a: [f64; 2], b: [f64; 2], gone: f64, r: f64, discs: &[Disc], walls: &[Seg]) -> bool {
-        if walls.iter().any(|w| seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN)
-            || discs.iter().any(|o| dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN) {
+        if walls.iter().any(|w| !apart(&[a, b], w, r + WALL_CLEAR_IN) && seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN)
+            || discs.iter().any(|o| !apart(&[a, b], &[o.c; 2], o.r + r) && dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN) {
             return false;
         }
         if self.whole_base {
@@ -165,7 +185,7 @@ impl Ground<'_> {
             .flat_map(|(c, rad)| (0..WAY_BEARINGS).map(move |k| [c[0] + rad * (k as f64 * step).cos(), c[1] + rad * (k as f64 * step).sin()]))
             .collect();
         nodes.retain(|w| dist(p, *w) <= budget && w[0].abs() <= half[0] - r && w[1].abs() <= half[1] - r
-            && !discs.iter().any(|o| dist(*w, o.c) - o.r - r < -OVERLAP_TOL_IN) && !walls.iter().any(|s| pseg(*w, s[0], s[1]) < r + WALL_CLEAR_IN));
+            && !discs.iter().any(|o| on_disc(*w, r, o)) && !walls.iter().any(|s| at_wall(*w, r, s)));
         let n = nodes.len();
         let mut d: Vec<f64> = nodes.iter()
             .map(|w| if dist(p, *w) <= budget && self.leg_clear(p, *w, 0.0, r, discs, walls) { dist(p, *w) } else { f64::INFINITY }).collect();

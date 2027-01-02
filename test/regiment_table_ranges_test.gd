@@ -325,3 +325,26 @@ func test_no_weapon_left_wording() -> void:
 			a.unit_properties.limited_used = ["Rifle"]
 		var solo := _solo([a, b])
 		assert_str(solo._no_shot_reason(a, 12)).is_equal("no weapon left that can fire")
+
+
+func test_computer_passes_a_blocked_hero_for_a_clear_enemy() -> void:
+	var a := _block("Target", 0, PI / 2, 32)
+	_gun(a, 12)
+	var host := _block("Tall", 0.43, 0, 50)
+	var hero := _block("Small", 0.30, 0, 32)
+	_join(host, hero)
+	var far := _block("Clear", 0.29, 0, 32)
+	far.is_activated = true   # The unactivated chain wins if the small Hero is visible.
+	far.models[0].node.position.z = 0.15
+	var wall := _block("Screen", 0.15, 0, 40)
+	wall.unit_properties.player_id = 2
+	var scene: Node = auto_free(Main.new())
+	scene.solo_controller = _solo([a, host, hero, far, wall])
+	scene.opr_army_manager = scene.solo_controller.army_manager
+	scene.terrain_overlay = auto_free(preload("res://scripts/terrain_overlay.gd").new())
+	add_child(scene.terrain_overlay)
+	var pick: GameUnit = scene._solo_pick_overlay_target(a, 0, 12, {}, true, true)
+	assert_bool(pick == far).is_true()
+	wall.models[0].node.position.z = -0.2
+	pick = scene._solo_pick_overlay_target(a, 0, 12, {}, true, true)
+	assert_bool(pick == host).is_true()
