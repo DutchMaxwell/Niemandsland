@@ -1487,10 +1487,8 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 		(push_pick["rings"] as Array).append(ring)
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
 	var out: Array = push_pick["out"]
-	var owner_key: String = main._bind_owner_cancel(func() -> void: skip_push_pick())
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
 		await main.get_tree().process_frame
-	main._solo_owner_cancel.erase(owner_key)
 	for ring in push_pick.get("rings", []):
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
@@ -2365,8 +2363,6 @@ static func sweep_cast_show(main) -> void:
 		main._solo_clear_announce(cur.get("announce", []))
 		main._solo_hide_toast_gen(int(cur.get("toast", 0)))
 	main._solo_stage_abort()
-	if not cur.is_empty() and int(cur.get("seal", 0)) > 0:
-		main._vfx_emit({"k": "seal_end", "sid": int(cur["seal"]), "o": int(SpellSeal.Outcome.CANCEL), "tg": [], "dmg": false})
 
 
 ## True when `cast` is over: the host is gone (`ended`), or its session is no longer `cast.began`. Says the one line (when
