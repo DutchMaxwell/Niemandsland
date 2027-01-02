@@ -971,7 +971,7 @@ func _ready() -> void:
 	unit_dock.solo_human_slot = solo_offline_human_slot
 	unit_dock.charge_hint_offered = func(unit: GameUnit) -> bool:
 		return object_manager._movement_cap == ObjectManager.MovementCap.CHARGE \
-			and _solo_target_mode.is_empty() and solo_combat_available(unit)
+			and _solo_target_mode.is_empty() and solo_combat_available(unit) and not CoreActivation.replacing(unit)
 	unit_dock.setup(opr_army_manager, object_manager, network_manager, camera_pivot, null)
 
 	# Connect OPR import button
@@ -12936,6 +12936,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			whys[str((g as Dictionary).get("why", ""))] = true
 		if whys.size() == 1:
 			var why := str(whys.keys()[0])
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var near: Dictionary = guns[0]
 				for g in guns:
@@ -12973,6 +12975,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		var clause := func(g: Dictionary) -> String:
 			var w := str(g.get("weapon", ""))
 			var why := str(g.get("why", ""))
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var details: Array = []
 				if g.get("distance_in") != null and g.get("range_in") != null:
@@ -12991,8 +12995,13 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			if why == "outside the front arc": return "%s is outside the front arc" % w
 			return "%s is not fired (%s)" % [w, why]
 		var parts: Array = []
+		var cumber_why := ""
 		for row in rows:
-			parts.append(clause.call(row[2]))
+			var text: String = clause.call(row[2])
+			if text.begins_with("Cumbersome: "):
+				if text == cumber_why: continue
+				cumber_why = text
+			parts.append(text)
 		return "no weapon can fire: " + "; ".join(PackedStringArray(parts))
 	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
@@ -19068,6 +19077,8 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 	if settings.has("deployment_type"):
 		var dtype = int(settings["deployment_type"])
+		if map_layout_editor != null:
+			map_layout_editor._on_deployment_type_selected(dtype, false, true)
 		if terrain_overlay and terrain_overlay.has_method("set_deployment_zones"):
 			if settings.has("custom_zones") and terrain_overlay.has_method("set_custom_zones"):
 				var zones = settings["custom_zones"]
@@ -19093,6 +19104,10 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 	# (Deployment-zone type/visibility no longer drives the trail chalk — the formal game phase does.)
 
+	var synced_world_objs: Array[Vector3] = []
+	var synced_table_inches: Array[Vector2] = []
+	var synced_objective_owners: Array[int] = []
+	var has_synced_objectives := false
 	if settings.has("objectives"):
 		var objectives = settings["objectives"]
 		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
@@ -19104,10 +19119,10 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
 					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
-			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
-				map_layout_editor.grid_container.queue_redraw()
-			terrain_overlay.update_objectives(world_objs, owners)
+			has_synced_objectives = true
+			synced_world_objs = world_objs
+			synced_table_inches = table_inches
+			synced_objective_owners = owners
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
@@ -19159,6 +19174,17 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 		print("[Settings] Terrain layout received: %d cells, %d walls, %d objects" % [
 			grid_cells.size(), wall_segments.size(), placed_objects.size()])
+
+	if (settings.has("deployment_type") or settings.has("terrain_layout")) \
+			and terrain_overlay and map_layout_editor \
+			and terrain_overlay.has_method("get_custom_zones"):
+		map_layout_editor.sync_custom_zones_from_overlay(terrain_overlay.get_custom_zones())
+
+	if has_synced_objectives and map_layout_editor != null:
+		map_layout_editor.set_objectives_from_table_inches(synced_table_inches, synced_objective_owners)
+		map_layout_editor.grid_container.queue_redraw()
+	if has_synced_objectives and terrain_overlay and terrain_overlay.has_method("update_objectives"):
+		terrain_overlay.update_objectives(synced_world_objs, synced_objective_owners)
 
 
 ## Update network UI visibility based on connection state

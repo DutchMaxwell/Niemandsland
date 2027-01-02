@@ -18717,12 +18717,15 @@ fn resolve_with(
         && statics[pi_r].cumbersome
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
     {
+        let mut detail = false;
         if let Some((tray, shot)) = dice.as_mut() {
             let line = format!("Cumbersome: {} moved, so it cannot shoot this activation", statics[pi_s].name);
             say_rule(tray, "cumbersome", next.player[si], || line.clone()); // the step path's lines are the tray's
-            shot.log.push(line);
+            shot.log.push(line.clone());
+            detail = tray.collecting_refusals();
+            if detail { tray.cumbersome_block = Some(line); }
         }
-        String::new()
+        if detail { shoot_key } else { String::new() }
     } else {
         shoot_key
     };
