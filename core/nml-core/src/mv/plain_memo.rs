@@ -4,13 +4,23 @@
 //! (`step::ladder_disabled`, `step::stall_disabled`). The parent search asks it for the same question again and again inside one game
 //! (37.6 % of its calls repeat); a repeat is answered from a stored copy.
 //!
+//! WHAT A WALK READS.
+//! - Its arguments: the unit, the goal, the inches of the move and each model's own inches, whether joined Heroes come along, the
+//!   planner and its guard, the rules epoch. It is not told whether it is an Advance or a Rush, only the inches. It has no charge
+//!   target: a charge has a walk of its own (`charge_move`), which is never kept here.
+//! - Of every unit on the board: where its models stand, their base sizes, shapes and turns, a block's pose, whose it is, who is
+//!   joined to whom, the wounds left, and who is not on the table (fallen, in reserve, Aircraft).
+//! - Of the walkers: their rules (profile, gear, carriers, live spells and auras, Speed Debuffs), the inches rolled at the start of
+//!   the activation, and the sidesteps of this round. The markers, for the way to one.
+//! - The terrain. Nothing else: no random number, no clock, no other walk.
+//!
 //! KEY. Every argument (`Args`, floats by bit pattern, the terrain by `Terrain::uid`) plus a CLONE of the whole `State`.
 //! A hit needs `Args ==` and `State ==` (derived, so a new field is compared without anyone remembering it, and a field
-//! type that cannot be compared is a compile error) and a bitwise equal `positions` (`==` alone would equate 0.0 and -0.0).
+//! type that cannot be compared is a compile error) and bitwise equal `positions` and block poses (`==` alone would equate 0.0 and -0.0).
 //! The hash only picks a bucket; it is never trusted.
 //!
-//! SCOPE. Thread-local, DISARMED by default (tests, Godot and other callers are untouched). `begin_game()` (the Python
-//! seam's `Core.set_header`) clears and arms. Exactness never depends on the clear, it only bounds the lifetime. Bypassed
+//! SCOPE. Thread-local, DISARMED by default. The search arms it for one decision (`one_decision`); `begin_game()` (the Python
+//! seam's `Core.set_header`) clears and arms it for a game. Exactness never depends on the clear, it only bounds the lifetime. Bypassed
 //! while `NML_TRACE_RULES=1` (the trace lines of the fresh run stay identical). Debug builds recompute every hit.
 
 use std::cell::RefCell;
@@ -21,7 +31,7 @@ use crate::geom::V3;
 use crate::state::State;
 use crate::terrain::Terrain;
 
-/// Most stored answers per process; an overflow drops them all.
+/// Most stored answers per thread; an overflow drops them all.
 pub const MAX_ENTRIES: usize = 1_500;
 
 /// Every argument of `plain_move` (floats as bit patterns).
@@ -71,11 +81,14 @@ fn bucket(a: &Args, s: &State) -> u64 {
     h
 }
 
-/// 0.0 == -0.0 and NaN != NaN under `==`: positions are the one float input that moves, so compare their bits.
+/// 0.0 == -0.0 and NaN != NaN under `==`: positions and the poses of blocks are the float inputs that move, so compare their bits.
 fn same_positions(a: &State, b: &State) -> bool {
     a.positions.len() == b.positions.len()
         && a.positions.iter().zip(&b.positions).all(|(x, y)| {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| (0..3).all(|k| p[k].to_bits() == q[k].to_bits()))
+        })
+        && a.regiment.iter().flatten().zip(b.regiment.iter().flatten()).all(|(p, q)| {
+            p.facing_rad.to_bits() == q.facing_rad.to_bits() && (0..3).all(|k| p.anchor[k].to_bits() == q.anchor[k].to_bits())
         })
 }
 
@@ -84,12 +97,32 @@ pub fn begin_game() {
     MEMO.with(|m| *m.borrow_mut() = Memo { armed: true, ..Memo::default() });
 }
 
+/// Keeps every walk worked out while it lives: one decision of the search asks for the same walk more than once (an Advance with and
+/// without a shot, and the sieve's best moves again as leaves). Inside a game-scoped memo it changes nothing.
+/// The pointer keeps it on the thread whose memo it arms and empties.
+#[must_use]
+pub struct OneDecision(bool, std::marker::PhantomData<*const ()>);
+
+pub fn one_decision() -> OneDecision {
+    let own = !MEMO.with(|m| m.borrow().armed);
+    if own { begin_game(); }
+    OneDecision(own, std::marker::PhantomData)
+}
+
+impl Drop for OneDecision {
+    fn drop(&mut self) {
+        if self.0 {
+            MEMO.with(|m| { let mut m = m.borrow_mut(); *m = Memo { calls: m.calls, hits: m.hits, ..Memo::default() }; });
+        }
+    }
+}
+
 /// Stop memoising and drop everything (the default state of a thread).
 pub fn disarm() {
     MEMO.with(|m| *m.borrow_mut() = Memo::default());
 }
 
-/// `(calls, hits)` of this thread's current game.
+/// `(calls, hits)` of this thread's current game, or of its last decision.
 pub fn stats() -> (u64, u64) {
     MEMO.with(|m| (m.borrow().calls, m.borrow().hits))
 }
