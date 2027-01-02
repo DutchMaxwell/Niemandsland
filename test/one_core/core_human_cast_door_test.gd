@@ -2474,7 +2474,6 @@ func test_a_strike_back_card_stays_when_the_broken_casts_boost_card_goes(timeout
 	assert_str(answer[0]).override_failure_message("the kept Strike back? card answered wrongly: " + where).is_equal("hold")
 
 
-
 ## The partner's request_roll index of a co-op boost choice in `net.sent`, -1 when none is out yet.
 func _boost_request(net: FakeNet) -> int:
 	for f in net.sent:

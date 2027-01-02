@@ -4775,6 +4775,14 @@ func side_for_slot(owner_slot: int) -> int:
 	return TeamSides.side_for(owner_slot, is_coop_table(), solo_ai_slots.keys())
 
 
+## The units `slot` fights: every other side's. In co-op a partner is none of them and the computer's army is.
+func units_against(slot: int) -> Array:
+	var side := side_for_slot(slot)
+	return opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		var theirs := side_for_slot(int(u.unit_properties.get("player_id", 0)))
+		return theirs > 0 and theirs != side)
+
+
 func _is_host_online() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
 
@@ -6482,7 +6490,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 	_solo_deploy_fsm.erase("aura_picks")   # also when a loaded guide brings it and the picks are made already
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side_for_slot(solo_controller.ai_slot))   # Custom Zones: the drawn zone
 	if not drawn.is_empty():   # through the zone door a phase uses: the core places and judges under the drawn polygon
 		solo_controller.deploy_set_zone(drawn["rect"], drawn["shapes"])
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
@@ -12656,7 +12664,7 @@ func _solo_split_abort() -> void:
 ## (the group is walked in reverse tree order and Main is the scene root), so without it ObjectManager
 ## would open a selection/box-select on the very click main is waiting for.
 func solo_owns_mouse() -> bool:
-	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty()
+	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.open_on(self)
 
 
 ## Solo P8 targeting owns the MOUSE while active. This hook must receive MOUSE events, which
@@ -12667,6 +12675,11 @@ func solo_owns_mouse() -> bool:
 ## check needed (that heuristic, _solo_over_blocking_ui, is deleted).
 ## Keys (ESC) keep flowing through _unhandled_key_input; here only the mouse, and last of all an Esc nobody took.
 func _unhandled_input(event: InputEvent) -> void:
+	# A Caster Group caster pick owns the mouse and Esc until Set caster or Cancel.
+	if CasterGroupPick.open_on(self):
+		if CasterGroupPick.input(self, event):
+			get_viewport().set_input_as_handled()
+		return
 	# B5: an active Takedown model pick owns the mouse first — one click chooses the sniped model.
 	if not _solo_model_pick.is_empty():
 		if _solo_model_pick_input(event):
@@ -15380,7 +15393,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
-	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
+	if CasterGroupPick.open_on(self): CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
@@ -22536,13 +22549,12 @@ func sync_scout_phase_overlay() -> void:
 		return
 	var band_in := float(sb["band_in"])
 	var gap_in := float(sb["gap_in"])
-	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
+	var own_neg_z := (side_for_slot(slot) == 1) != bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis)
-	var enemy_slot: int = 3 - slot
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
 	if gap_in > 0.0:
-		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
+		for e in units_against(slot):
 			var eu := e as GameUnit
 			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
 				continue
@@ -22566,8 +22578,8 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
-	var first := (side_for_slot(slot) == 1) != flipped
-	var neg_z := first and axis == "z"
+	var side := side_for_slot(slot)
+	var first := (side == 1) != flipped
 	var scout := SoloController.unit_has_scout(gu)
 	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
@@ -22577,11 +22589,11 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 			unit_bases.append(base)
 	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
 		"scout": scout, "enemies": foes["bases"], "enemy_facts": foes["facts"], "epoch": AiActRecorder.rules_epoch,
 		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
-		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
+		"board_d_in": _deploy_board_in().y, "neg_z": first and axis == "z", "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if first else 2), []) if kind == 3 \
 			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
@@ -22615,7 +22627,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 ## in reserve, off the table]: the core skips a base with any of them), "units" (the unit of each base)}.
 func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 	var out := {"bases": [], "facts": [], "units": []}
-	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
+	for eu: GameUnit in units_against(int(gu.unit_properties.get("player_id", 1))):
 		var row := [spared.call(eu), SoloController.off_field(eu), _unit_is_off_table(eu, _table_rect())]
 		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
 			out["bases"].append(base)
@@ -22751,7 +22763,12 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
-	answer_stands()
+	# Starting fixes the facing of loose figures too. Terrain can still turn back.
+	var deployed := {}
+	if phase == OPRArmyManager.GamePhase.PLAYING:
+		for figure in get_tree().get_nodes_in_group("opr_unit"):
+			deployed[figure] = true
+	answer_stands(deployed)
 	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
 		map_layout_editor._on_close_pressed()
 	if phase != OPRArmyManager.GamePhase.PLAYING:
@@ -23231,8 +23248,8 @@ func _on_unit_moved() -> void:
 	_check_separation_for_selected_units(false)
 
 
-func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
-	_vanguard.deployed_by(gu, peer)
+func _on_guest_deployed_unit(gu: GameUnit, peer: int, reported: Variant) -> void:
+	_vanguard.deployed_by(gu, peer, reported)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the

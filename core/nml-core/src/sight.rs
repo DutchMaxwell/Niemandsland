@@ -841,6 +841,64 @@ fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, heigh
     out
 }
 
+struct BlockTarget<'a> {
+    unit: usize,
+    pair: crate::regiment::RangePair<'a>,
+    bounds: crate::regiment::GapBounds,
+    size: (f64, f64),
+}
+
+/// Shared by the weapon profiles of this volley. No geometry survives a change of position.
+pub(crate) struct BlockReach<'a> {
+    state: &'a State,
+    member: usize,
+    shooter: (f64, f64),
+    targets: Vec<BlockTarget<'a>>,
+}
+
+impl<'a> BlockReach<'a> {
+    pub(crate) fn new(state: &'a State, member: usize, target: usize, epoch: u32, chain: bool) -> Self {
+        let size = |u| (unit_radius_m(state, u), unit_height_m(state, u, epoch));
+        let targets = std::iter::once(target)
+            .chain(state.attached[target].iter().copied().filter(|_| chain))
+            .filter(|&t| state.alive[t] > 0)
+            .filter_map(|unit| {
+                let pair = crate::regiment::RangePair::new(state, member, unit, epoch)?;
+                Some(BlockTarget { unit, bounds: pair.bounds(), pair, size: size(unit) })
+            })
+            .collect();
+        Self { state, member, shooter: size(member), targets }
+    }
+
+    /// A finite limit asks for a count, no limit asks for the nearest eligible pair.
+    pub(crate) fn measure(&self, limit: Option<f64>, arc: Option<ModelArc>, board: Option<(&[Zone], &[Blocker])>) -> (i64, f64) {
+        let cyl = |(r, h), p: [f64; 3]| Cyl {
+            c: [p[0], p[2]], r, y0: p[1], y1: p[1] + h,
+        };
+        let (mut count, mut best) = (0, f64::INFINITY);
+        for (i, &sp) in self.state.positions[self.member].iter().enumerate() {
+            for target in &self.targets {
+                let bound = limit.and_then(|r| target.bounds.verdict(r));
+                if bound == Some(false) { continue; }
+                let (t, pair, size) = (target.unit, &target.pair, target.size);
+                let eligible = |j: usize| {
+                    let tp = self.state.positions[t][j];
+                    arc.is_none_or(|a| a.holds(sp, tp, size.0))
+                        && board.is_none_or(|(zones, blockers)| has_los(&cyl(self.shooter, sp), &cyl(size, tp), self.state.aircraft[t], zones, blockers))
+                };
+                if let Some(reach) = limit {
+                    let hit = if bound == Some(true) { (0..self.state.positions[t].len()).any(eligible) }
+                        else { pair.reaches(i, reach, eligible) };
+                    if hit { count += 1; break; }
+                } else {
+                    best = best.min(pair.gap_from_in(i, best, eligible));
+                }
+            }
+        }
+        (count, best)
+    }
+}
+
 /// `main._solo_sighted_count` :4125-4147 for ONE weapon: the member's alive
 /// models that have both range and sight to the target unit, whose models
 /// INCLUDE its attached heroes' (:4131-4135).
@@ -863,6 +921,10 @@ pub fn sighted_count(
     arc: Option<ModelArc>,
     rules_epoch: u32,
 ) -> i64 {
+    if crate::regiment::base_ranges(state, member, target, rules_epoch) {
+        let view = (!indirect).then_some((zones, blockers));
+        return BlockReach::new(state, member, target, rules_epoch, true).measure(Some(reach_in), arc.filter(|_| !indirect), view).0;
+    }
     let mut targets: Vec<[f64; 3]> = Vec::new();
     for &t in std::iter::once(&target).chain(state.attached[target].iter()) {
         targets.extend(state.positions[t].iter().copied());

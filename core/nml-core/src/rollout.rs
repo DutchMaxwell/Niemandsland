@@ -102,7 +102,7 @@ fn coordinate_receiver(
         if best.is_some_and(|(_, v)| state.alive[i] <= v) {
             continue; // cheaper than the gap, so it goes first
         }
-        let gap = geom::edge_gap_by_model_in(
+        let gap = crate::sim::block_target_gap(state, bearer, None, i, seams.rules_epoch).unwrap_or_else(|| geom::edge_gap_by_model_in(
             &state.positions[bearer],
             &state.radii[bearer],
             |k| state.shape_at(bearer, k),
@@ -110,7 +110,7 @@ fn coordinate_receiver(
             &state.radii[i],
             |k| state.shape_at(i, k),
             DEFAULT_BASE_RADIUS_M,
-        );
+        ));
         if gap <= reach {
             best = Some((i, state.alive[i]));
         }
@@ -424,7 +424,7 @@ pub fn reinforcement_round_start(
         return;
     }
     reinforcement_arrivals(statics, terrain, seams.rules_epoch, cur);
-    reinforcement_withdrawals(statics, cur);
+    reinforcement_withdrawals(statics, seams.rules_epoch, cur);
 }
 
 /// The table in WORLD METRES, centred on the origin, or `None` when the header
@@ -554,6 +554,19 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
         }
         let round = st.round;
         deployment::arrive_unit(st, i, spot, round, &statics[pi], &footprint, rules_epoch);
+        // The copy reuses the carrier's slot but starts a unit of its own.
+        // Until it lands (including a failed return) the old links still belong to the carrier.
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_REINFORCEMENT_FALLEN_MEMBER) {
+            if let Some(host) = st.attached_to[i] {
+                Rc::make_mut(&mut st.attached)[host].retain(|&h| h != i);
+                Rc::make_mut(&mut st.attached_to)[i] = None;
+            }
+            if !st.attached[i].is_empty() {
+                for h in std::mem::take(&mut Rc::make_mut(&mut st.attached)[i]) {
+                    Rc::make_mut(&mut st.attached_to)[h] = None;
+                }
+            }
+        }
         crate::sim::settle_models(terrain, &mut st.positions[i], rules_epoch); // heightfield plan step 14: arrive_unit writes y 0
         crate::regiment::rest_on_models(st, i, rules_epoch);
         if whole {
@@ -574,15 +587,13 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
 /// fresh full-strength copy than as a marker, and the rule costs nothing.
 ///
 /// TWO DECLARED SIMPLIFICATIONS, never silent:
-///   * A carrier with a JOINED HERO does not withdraw here. The table detaches
-///     the hero and leaves him standing (main.gd:10225-10235); the core has no
-///     detach transition at all — `attached_to` is written by the loader and
-///     by nothing else — so inventing one is a seam of its own. Refusing is
-///     the conservative direction: the rule fires less often, never wrongly.
+///   * No Hero in the 3.6.1 books has Reinforcement. Another standing member
+///     therefore bars withdrawal. For a destroyed group we cannot tell who
+///     fell last, so the table counts every member. Before 275 any link bars it.
 ///   * The offer is not priced. The table takes it whenever the rule may fire,
 ///     and so does this; there is no "is the copy worth more here" heuristic
 ///     on either side to port.
-fn reinforcement_withdrawals(statics: &[UnitStatic], st: &mut State) {
+fn reinforcement_withdrawals(statics: &[UnitStatic], rules_epoch: u32, st: &mut State) {
     for i in 0..st.units() {
         if st.dormant[i] || st.reinforcement_used[i] {
             continue;
@@ -599,7 +610,14 @@ fn reinforcement_withdrawals(statics: &[UnitStatic], st: &mut State) {
             continue;
         }
         if !st.attached[i].is_empty() || st.attached_to[i].is_some() {
-            continue;
+            let host = st.attached_to[i].unwrap_or(i);
+            let mut members = std::iter::once(host).chain(st.attached[host].iter().copied());
+            if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_REINFORCEMENT_FALLEN_MEMBER)
+                || st.alive[i] == 0
+                || members.any(|j| j != i && st.alive[j] > 0)
+            {
+                continue;
+            }
         }
         // "is Shaken or fully destroyed" — the offer stands for as long as the
         // unit IS Shaken, not only in the round it became so (:5971).

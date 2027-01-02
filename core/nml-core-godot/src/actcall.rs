@@ -768,7 +768,8 @@ fn drag_ask_of(d: &VarDictionary) -> Result<(DragAsk, PriorLegs), &'static str> 
     };
     let bounding_in = d.get("bounding_in").map_or_else(StartInches::default, start_inches);
     let exited = d.get("exited").is_some_and(|v| plain::flag(&v));
-    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited }, prior))
+    let half = d.get("half").and_then(|v| xy_of(&v));
+    Ok((DragAsk { mode, anchor, offsets, models, path, bounding_in, exited, half }, prior))
 }
 
 /// `NmlCore.drag_price`: the read-only price of one drag (`DragAsk` + earlier legs);
@@ -788,7 +789,11 @@ pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain:
     d.set("used", a.used_in);
     d.set("band", a.band_in);
     d.set("limit", a.limit_in);
+    d.set("reason_limit_in", a.reason_limit_in);
     d.set("climb", a.climb_in);
+    d.set("prior_in", a.prior_in);
+    d.set("prior_climb_in", a.prior_climb_in);
+    d.set("invalid", a.invalid);
     d.set("dry", a.dry);
     d.set("why", a.why);
     d.set("reason", a.reason.as_str());
