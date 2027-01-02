@@ -1983,14 +1983,14 @@ func _stop_dragging() -> void:
 		# which is cleared further below).
 		_record_move_for_undo()
 
-		# Emit the final MOVEMENT-travel distance: the anchor's landed walk, core-priced or not.
+		# Emit the final MOVEMENT-travel distance: a drag the core has priced keeps the core's `used` of its last
+		# frame; a path without a session keeps the anchor's net arc plus the pickup sum.
 		if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
 			var final_pos = _drag_anchor_object.global_position
 			final_pos.y = 0.0  # table surface level
 			if _drag_core_priced:
 				if _drag_core_used > 0.1:
-					distance_changed.emit(priced_walk_inches(_way_taken(_drag_anchor_object,
-							_drag_release_path(_drag_path_points, Vector2.ZERO, Vector2(final_pos.x, final_pos.z))), _drag_anchor_object), _drag_anchor_position, final_pos)
+					distance_changed.emit(_drag_core_used, _drag_anchor_position, final_pos)
 			else:
 				var final_path: PackedVector2Array = _way_taken(_drag_anchor_object, MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z)))
 				var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)

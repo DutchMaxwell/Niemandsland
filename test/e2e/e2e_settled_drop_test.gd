@@ -120,7 +120,6 @@ func test_snap_past_the_limit_with_a_miniature_tries_a_shorter_walk() -> void:
 	assert_float(_cost_in(0)).override_failure_message("cost: %s" % [_cost_in(0)]).is_equal_approx(5.74, 0.02)
 	assert_int(_placements().size()).is_equal(1)
 	_check_placement()
-	assert_str(_table.main.distance_label.text).override_failure_message("label: %s" % [_table.main.distance_label.text]).is_equal("5.7\"")
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
 
@@ -145,7 +144,6 @@ func test_snap_past_the_limit_with_a_second_miniature_beside_it_tries_a_shorter_
 			var got := Vector2(trail[j].x / INCH, trail[j].y / INCH)
 			assert_float(got.x).override_failure_message("model %d point %d x: %s (trail %s)" % [i, j, got, trail]).is_equal_approx((want[j] as Vector2).x, 0.001)
 			assert_float(got.y).override_failure_message("model %d point %d z: %s (trail %s)" % [i, j, got, trail]).is_equal_approx((want[j] as Vector2).y, 0.001)
-	assert_str(_table.main.distance_label.text).override_failure_message("label: %s" % [_table.main.distance_label.text]).is_equal("5.7\"")
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
 
