@@ -392,6 +392,155 @@ func test_away_partner_keeps_reserves_for_next_round_without_stalling() -> void:
 		"returned partner must be asked again in round 3 and land Away Drop").is_false()
 
 
+func test_a_partner_who_returns_within_the_round_gets_no_offer_before_the_next() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+	_make_both(hmain, gmain, 1, "Host Live", -18.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 18.0, 0.0)
+	var away := _make_both(hmain, gmain, 2, "Away Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_drop := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+	for main: Node in [hmain, gmain]:
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	hmain.solo_controller.ambush_reserve = [ai_drop["h"]]
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 0.25)
+	hnet.connected_peers = []
+	hnet.peer_to_slot = {1: 1}
+	hnet.slot_to_peer = {1: 1}
+	var back := [false]
+	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
+		if not back[0] and type == "ambush_placing" and int((payload as Dictionary)["slot"]) == 3:   # NACHTMAHR's turn
+			back[0] = true
+			hnet.connected_peers = [42]
+			hnet.peer_to_slot = {1: 1, 42: 2}
+			hnet.slot_to_peer = {1: 1, 2: 42}
+
+	await AmbushFacade.run_arrivals(hmain, 2)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(back[0]).override_failure_message("fixture: the partner did not return during the arrivals").is_true()
+	assert_int(hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()) \
+		.override_failure_message("the partner who was away is asked in the same round").is_equal(0)
+	assert_bool(SoloController.unit_in_reserve(away["h"])).is_true()
+	assert_bool(SoloController.unit_in_reserve(ai_drop["h"])).is_false()
+
+
+## One player-side turn with a unit of each partner in reserve, and the computer's drop: NACHTMAHR took the last activation, so
+## the humans open. Player 2 has left the room; `back` returns their seat to it.
+func _boot_away_partner() -> Dictionary:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+	_make_both(hmain, gmain, 1, "Host Live", -18.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 18.0, 0.0)
+	pair["p1"] = _make_both(hmain, gmain, 1, "Host Drop", -48.0, -4.0, ["Ambush"], true)
+	pair["p2"] = _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 4.0, ["Ambush"], true)
+	var ai_drop := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+	for main: Node in [hmain, gmain]:
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	hmain.solo_controller.ambush_reserve = [ai_drop["h"]]
+	AmbushFacade.set_ai_took_last(hmain, true)
+	hnet.connected_peers = []
+	hnet.peer_to_slot = {1: 1}
+	hnet.slot_to_peer = {1: 1}
+	pair["back"] = func() -> void:
+		hnet.connected_peers = [42]
+		hnet.peer_to_slot = {1: 1, 42: 2}
+		hnet.slot_to_peer = {1: 1, 2: 42}
+	return pair
+
+
+func _asks(net: WiredAmbushNet) -> int:
+	return net.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
+
+
+func test_a_partner_who_is_back_when_their_offer_comes_is_asked_and_arrives() -> void:
+	var pair := await _boot_away_partner()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	(func() -> void:
+		for _i in 600:
+			await get_tree().process_frame
+			if is_instance_valid(hmain) and AmbushFacade.deploy_panel_button(hmain, "Unit placed") != null:
+				(pair["back"] as Callable).call()   # back before player 1 confirms
+				await _drive_panel_once(hmain, pair["p1"]["h"], Vector3(-12.0 * INCH, 0.0, -4.0 * INCH))
+				break
+		for _i in 600:
+			await get_tree().process_frame
+			if is_instance_valid(gmain) and AmbushFacade.deploy_panel_button(gmain, "Unit placed") != null:
+				await _drive_panel_once(gmain, pair["p2"]["g"], Vector3(-12.0 * INCH, 0.0, 4.0 * INCH), pair["p2"]["h"])
+				break
+	).call()
+	await AmbushFacade.run_arrivals(hmain, 2)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(_asks(pair["hnet"])).override_failure_message("the partner who is back is not asked").is_equal(1)
+	assert_bool(SoloController.unit_in_reserve(pair["p1"]["h"])).is_false()
+	assert_bool(SoloController.unit_in_reserve(pair["p2"]["h"])).override_failure_message("the partner's unit did not arrive").is_false()
+
+
+func test_a_partner_who_was_away_at_their_offer_is_not_asked_after_the_computers_drop() -> void:
+	var pair := await _boot_away_partner()
+	var hmain: Node = pair["hmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+	var back := [false]
+	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
+		if not back[0] and type == "ambush_placing" and int((payload as Dictionary).get("slot", 0)) == 3:   # NACHTMAHR's turn
+			back[0] = true
+			(pair["back"] as Callable).call()
+	_drive_panel_once(hmain, pair["p1"]["h"], Vector3(-12.0 * INCH, 0.0, -4.0 * INCH))
+	await AmbushFacade.run_arrivals(hmain, 2, {"last_human_placer": 1})   # player 1 placed last: player 2's offer comes first
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(back[0]).override_failure_message("fixture: the partner did not return during the arrivals").is_true()
+	assert_bool(SoloController.unit_in_reserve(pair["p1"]["h"])).is_false()
+	assert_int(_asks(hnet)).override_failure_message("a partner who missed their offer is asked again").is_equal(0)
+	assert_bool(SoloController.unit_in_reserve(pair["p2"]["h"])).is_true()
+
+
+func test_an_answer_during_the_computers_drop_after_the_limit_counts_for_nothing_in_the_last_round() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+	var gnet: WiredAmbushNet = pair["gnet"]
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var drop := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_drop := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+	for main: Node in [hmain, gmain]:
+		main.opr_army_manager.current_round = 4
+		SoloHarness.start(main, [3], 1)
+		SoloHarness.instant(main)
+		SoloHarness.fast(main)
+	hmain.solo_controller.ambush_reserve = [ai_drop["h"]]
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 0.6)
+	gnet.under_way = "ambush_turn_done"   # the partner confirms, the answer stays on the wire
+	var late := [false, ""]
+	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
+		if not late[0] and type == "ambush_placing" and int((payload as Dictionary).get("slot", 0)) == 3:
+			var answers := gnet.sent.filter(func(e: Dictionary) -> bool: return e["t"] == "ambush_turn_done")
+			if not answers.is_empty():
+				late[0] = true
+				AmbushFacade.deliver_command(hmain, "ambush_turn_done", answers[0]["p"], 42)
+				late[1] = AmbushFacade.log_text(hmain)
+	_drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
+	await AmbushFacade.run_arrivals(hmain, 4)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(late[0]).override_failure_message("fixture: the answer did not arrive during the computer's drop").is_true()
+	assert_str(late[1]).contains("the answer came after the time limit")
+	assert_str(late[1]).override_failure_message("called lost before the arrivals were over").not_contains("is lost")
+	assert_bool(SoloController.unit_in_reserve(drop["h"])).is_true()
+	var log_text: String = AmbushFacade.log_text(hmain)
+	assert_int(log_text.count("Partner Drop does not arrive: P2's answer did not come in time. It is lost, this is the last round.")) \
+		.override_failure_message(log_text).is_equal(1)
+
+
 func test_partner_who_passes_is_not_asked_again_same_round() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
@@ -908,7 +1057,7 @@ func test_save_during_open_human_question_resumes_human_before_ai_second_drop() 
 		"Host Drop A must actually land on the table after resuming from the real save file").is_true()
 
 
-func test_partner_timeout_not_a_side_pass_reoffers_after_ai_places_without_looping() -> void:
+func test_a_partner_whose_time_ran_out_gets_no_further_offer_in_that_round() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
@@ -929,48 +1078,34 @@ func test_partner_timeout_not_a_side_pass_reoffers_after_ai_places_without_loopi
 	AmbushFacade.set_ai_took_last(hmain, true)
 	AmbushFacade.set_ambush_timeout(hmain, 0.25)
 
-	# Offer 1: P1 explicitly clicks "None this round"; P2 ignores its prompt until timeout (missed, NOT passed).
-	# AI then places E; afterwards P2 MUST be offered again (P1 stays skipped) and places C!
+	# P1 clicks "None this round", P2 lets the time run out. Both are done for this round; NACHTMAHR still places its unit.
 	var hnet: WiredAmbushNet = pair["hnet"]
 	var p1_offers := [0]
-	var p2_placed := [false]
 	var running := [true]
 	var driver := func() -> void:
 		while running[0]:
 			await get_tree().process_frame
-			if not is_instance_valid(hmain) or not is_instance_valid(gmain):
-				return
-			if AmbushFacade.deploy_panel_visible(hmain):
+			if is_instance_valid(hmain) and AmbushFacade.deploy_panel_visible(hmain):
 				p1_offers[0] += 1
 				var w1 := AmbushFacade.deploy_panel_button(hmain, "None this round")
 				if w1 != null:
 					w1.pressed.emit()
 				await get_tree().process_frame
 				await get_tree().process_frame
-			var p2_reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
-			if p2_reqs >= 2 and not p2_placed[0] and AmbushFacade.deploy_panel_visible(gmain):
-				p2_placed[0] = true
-				# Second offer after AI placed E: P2 now places Partner Drop C!
-				var spot := Vector3(-12.0 * INCH, 0.0, 4.0 * INCH)
-				((p2_c["g"] as GameUnit).models[0] as ModelInstance).node.global_position = spot
-				((p2_c["h"] as GameUnit).models[0] as ModelInstance).node.global_position = spot
-				var bg := AmbushFacade.deploy_panel_button(gmain, "Unit placed")
-				if bg != null:
-					bg.pressed.emit()
 	driver.call()
 
 	await AmbushFacade.run_arrivals(hmain, 2)
 	running[0] = false
 	await E2EBoot.settle(get_tree(), 4)
-	var total_p2_reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
-	assert_int(p1_offers[0]).override_failure_message(
-		"P1 who explicitly passed must not be asked again after AI places").is_equal(1)
-	assert_int(total_p2_reqs).override_failure_message(
-		"P2 who timed out must be offered again after AI places its next unit").is_equal(2)
-	assert_bool(SoloController.unit_in_reserve(ai_e["h"])).is_false()
-	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).override_failure_message(
-		"P2 must land Partner Drop C on the second offer after AI placed").is_false()
+	assert_int(p1_offers[0]).override_failure_message("P1, who passed, is asked again").is_equal(1)
+	assert_int(hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()) \
+		.override_failure_message("P2, whose time ran out, is asked again in the same round").is_equal(1)
+	assert_bool(SoloController.unit_in_reserve(ai_e["h"])).override_failure_message("NACHTMAHR does not place").is_false()
+	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).is_true()
 	assert_bool(SoloController.unit_in_reserve(p1_a["h"])).is_true()
+	var log_text: String = AmbushFacade.log_text(hmain)
+	assert_int(log_text.count("Partner Drop C does not arrive: P2's answer did not come in time. It stays in reserve, P2 is asked again next round.")) \
+		.override_failure_message(log_text).is_equal(1)
 
 
 func test_round_one_missed_rapid_ambush_with_round_two_ai_reserve_ends_without_looping() -> void:
@@ -1084,10 +1219,9 @@ func test_partner_answer_after_the_limit_leaves_the_unit_in_reserve_at_both_tabl
 	assert_str(WayIn.last_toast(gmain)).contains("Partner Drop does not arrive").contains("asked again next round")
 
 
-## The last round, and the partner's answer to the first question comes in late: during the computer's placement, or when the second question is
-## already open. It counts for neither. The second question decides, and nothing is called lost before the arrivals of the round are over.
-func test_the_second_question_of_a_round_decides(comes_in: String, confirms: bool, test_parameters := [
-		["in the pause", true], ["in the pause", false], ["at the second question", true], ["at the second question", false]]) -> void:
+## A round asks once. The partner's answer to the question of the round before comes in late, while this round's question is already open: it
+## counts for nothing, and the open question decides.
+func test_the_open_question_decides_not_the_late_answer_of_the_last_one(confirms: bool, test_parameters := [[true], [false]]) -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
 	var gmain: Node = pair["gmain"]
@@ -1096,26 +1230,24 @@ func test_the_second_question_of_a_round_decides(comes_in: String, confirms: boo
 	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
 	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
 	var drop := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
-	var ai_e := _make_both(hmain, gmain, 3, "AI Drop E", 48.0, 0.0, ["Ambush"], true)
 	for main: Node in [hmain, gmain]:
-		main.opr_army_manager.current_round = 4
+		main.opr_army_manager.current_round = 3
 		SoloHarness.start(main, [3], 1)
 		SoloHarness.instant(main)
 		SoloHarness.fast(main)
-	hmain.solo_controller.ambush_reserve = [ai_e["h"]]
-	AmbushFacade.set_ai_took_last(hmain, true)
 	AmbushFacade.set_ambush_timeout(hmain, 0.6)
 	gnet.under_way = "ambush_turn_done"
-	var late := func() -> void:
-		gnet.under_way = ""
-		AmbushFacade.deliver_command(hmain, "ambush_turn_done", gnet.sent.filter(
-			func(e: Dictionary) -> bool: return e["t"] == "ambush_turn_done")[0]["p"], 42)
-	hnet.on_command_sent = func(_peer: int, type: String, payload: Variant, _to: int) -> void:
-		if comes_in == "in the pause" and not gnet.under_way.is_empty() and type == "ambush_placing" and payload["slot"] == 3:
-			late.call()
+	_drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
+	await AmbushFacade.run_arrivals(hmain, 3)   # the only question of the round runs out of time
+	await E2EBoot.settle(get_tree(), 4)
+	var answers := gnet.sent.filter(func(e: Dictionary) -> bool: return e["t"] == "ambush_turn_done")
+	assert_int(answers.size()).override_failure_message("fixture: the partner did not answer").is_equal(1)
+
 	var asked := func() -> int:
 		return hnet.sent.filter(func(e: Dictionary) -> bool: return e["t"] == "request_ambush_turn").size()
-	_drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
+	gnet.under_way = ""
+	for main: Node in [hmain, gmain]:
+		main.opr_army_manager.current_round = 4
 	var over := [false]
 	(func() -> void:
 		await AmbushFacade.run_arrivals(hmain, 4)
@@ -1124,12 +1256,11 @@ func test_the_second_question_of_a_round_decides(comes_in: String, confirms: boo
 		if over[0] or asked.call() == 2:
 			break
 		await get_tree().process_frame
-	assert_int(asked.call()).override_failure_message("fixture: the partner is not asked again").is_equal(2)
-	if comes_in == "at the second question":
-		late.call()
+	assert_int(asked.call()).override_failure_message("fixture: the partner is not asked in the last round").is_equal(2)
+	AmbushFacade.deliver_command(hmain, "ambush_turn_done", answers[0]["p"], 42)   # last round's answer, only now
 	assert_bool(SoloController.unit_in_reserve(drop["h"])).override_failure_message("the late answer counts").is_true()
-	assert_bool(over[0]).override_failure_message("the late answer ended the second question").is_false()
-	assert_str(AmbushFacade.log_text(hmain)).contains("the answer came after the time limit").not_contains("is lost").not_contains("next round")
+	assert_bool(over[0]).override_failure_message("the late answer ended the open question").is_false()
+	assert_str(AmbushFacade.log_text(hmain)).contains("the answer came after the time limit")
 	if confirms:
 		await _drive_panel_once(gmain, drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), drop["h"])
 	for _i in 600:
@@ -1141,7 +1272,6 @@ func test_the_second_question_of_a_round_decides(comes_in: String, confirms: boo
 	var log_text: String = AmbushFacade.log_text(hmain)
 	assert_int(log_text.count("Partner Drop does not arrive: P2's answer did not come in time. It is lost, this is the last round.")) \
 		.override_failure_message(log_text).is_equal(int(not confirms))
-	assert_str(log_text).override_failure_message("a promise after the last round:\n" + log_text).not_contains("next round")
 
 
 ## One whole last round against the computer. The partner names two units, the host has only one of them on its table: nobody says a word about the

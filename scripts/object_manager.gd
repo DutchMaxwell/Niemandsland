@@ -958,6 +958,11 @@ func get_selected_objects() -> Array[Node3D]:
 	return _selected_objects.duplicate()
 
 
+## The pieces the drag in flight has lifted: what its release judges.
+func lifted() -> Array:
+	return _drag_start_positions.keys()
+
+
 ## Selected miniature nodes (for the range-ring hotkey). Skips objectives/terrain/trays.
 func _selected_model_nodes() -> Array:
 	var out: Array = []
@@ -1085,6 +1090,12 @@ func land_held_turn() -> void:
 	if turn_is_held():
 		commit_rotation_capture()
 	_is_rotating = false
+
+
+## Every piece the hand is moving or turning now.
+func held_pieces() -> Array:
+	var held: Array = (_drag_start_positions.keys() if _is_dragging else []) + _rotation_capture.keys()
+	return held.filter(func(o: Variant) -> bool: return is_instance_valid(o))
 
 
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
@@ -2034,16 +2045,32 @@ func _finish_drop(moves: Array) -> void:
 	AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
 
 
+## This table's main: the parent, or /root/Main where this manager hangs elsewhere.
+func _main_node() -> Node:
+	var p := get_parent()
+	return p if p != null and p.has_method("core_drag_blocked") else get_node_or_null("/root/Main")
+
+
+## A co-op Re-Deployment question is open and `objs` are not the unit in hand: they are not turned.
+func _hand_holds(objs: Array) -> bool:
+	var main := _main_node()
+	return main != null and main.get("_redeploy_setup") != null and not str(main._redeploy_setup.coop_refusal(main, objs, true)).is_empty()
+
+
 ## The GameUnit behind a dragged node (its "game_unit" meta), or null for terrain / props.
 ## One-core P3 step 30 (O9, O14 (1b)): `objs` without the models of every unit main reports blocked (a lifecycle unit
 ## whose activation is not open); terrain, props and every other unit pass. When that leaves nothing, main says why for the
 ## first blocked unit (toast and log line); nothing was lifted, so nothing is restored or broadcast. Step 65 reuses it.
 ## `from_click`: the gate of a press on a model (every plain click is a drag attempt) - its log line comes once a round.
 func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
-	var main := get_parent() if get_parent() != null and get_parent().has_method("core_drag_blocked") else get_node_or_null("/root/Main")
+	var main := _main_node()
 	if main == null or not main.has_method("core_drag_blocked"):
 		return objs
 	if main.has_method("hand_waits") and not main.hand_waits().is_empty():   # terrain and markers too; no word, for every plain click comes here
+		return []
+	var hand: String = str(main._redeploy_setup.coop_refusal(main, objs, true)) if main.get("_redeploy_setup") != null else ""
+	if not hand.is_empty():
+		main._solo_show_toast(hand)
 		return []
 	var out: Array[Node3D] = []
 	var refused: GameUnit = null
@@ -3174,6 +3201,8 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 	var first_delta_deg := 0.0
 	var found_first := false
 	var movable := rotation_objects()
+	if not _is_dragging and _hand_holds(movable):
+		return
 	for obj in movable:
 		if obj is RegimentTray or not is_instance_valid(obj):
 			continue
@@ -6728,6 +6757,8 @@ func rotate_selected_group(angle_degrees: float, movable: Array[Node3D] = _movab
 		if movable.is_empty():
 			_group_turn_refused = true
 			return
+	elif _hand_holds(movable):
+		return
 	var before := _turn_snapshot(movable)
 	if movable.size() < 2:
 		# Single object or no movable selection - just rotate the object itself
