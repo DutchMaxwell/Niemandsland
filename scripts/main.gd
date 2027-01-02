@@ -7600,7 +7600,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 	if board == 0:
 		why.append("no_handle")   # a failed paid capture can leave the old board installed for cleanup
 	elif (target != null or owed) \
-			and await CoreActivation.run_ai_on_board(self, unit, report, target, board, shots, owed, rest):
+			and await CoreActivation.run_ai(self, unit, report, target, board, shots, owed, rest, true):
 		if report.erase("core_dangerous"):
 			report["core_took_dangerous"] = true
 		report.erase("core_through")

@@ -3370,15 +3370,19 @@ static func dump_legacy() -> void:
 ## P4.D-14: `rest` = split fire's further groups ({target, shots}, the table's order); `target` and `shots` are the first. The core
 ## fires them from the aim (`split_aim`) and the table stages each group as its own volley. A group that is not plain, or an aim the
 ## core would pool, keeps the whole activation on the table (false before any die).
+## With `board_ready` the AI body already refreshed its board. Other callers borrow a board for one call.
 static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array = [],
-		owns_dangerous := false, rest: Array = []) -> bool:
+		owns_dangerous := false, rest: Array = [], board_ready := false) -> bool:
+	if (target == null and not owns_dangerous) or (target != null and not is_plain_target(target)) \
+			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])):
+		return false
 	# A player can remove a figure while the computer walks. Replay the walk from its start with the survivors
 	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
 	var original := _once_seen
-	var board := ai_board_for(main, unit, h)
+	var board := h if board_ready else ai_board_for(main, unit, h)
 	var borrowed := _once_seen
 	var core := _board_core
-	var took := await run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
+	var took := await _run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
 	if board != h and board != 0:
 		core.release(board)
 		if is_same(_once_seen, borrowed):
@@ -3393,8 +3397,7 @@ static func ai_board_for(main, unit: GameUnit, h: int) -> int:
 	return capture(main, true, unit, -1, _once_seen)
 
 
-## The AI body already refreshed its board. Direct callers of run_ai borrow a board for one call.
-static func run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
+static func _run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
 		owns_dangerous: bool, rest: Array) -> bool:
 	if bool(report.get("through_refused", false)):
 		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
@@ -3411,8 +3414,6 @@ static func run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: Ga
 	var cast := not (report.get("casts", []) as Array).is_empty()
 	var cast_taken := cast and bool(report.get("cast_door", false))
 	if h == 0 or not takes_action(unit, kind, cast_taken) or not is_plain(unit) or table_rolled or (cast and not cast_taken and not paid) or _aim_ambiguous(aim) \
-			or (target == null and not owns_dangerous) or (target != null and not is_plain_target(target)) \
-			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])) \
 			or parts.any(func(p: Dictionary) -> bool: return not CoreSlice.pair_refusals(unit, p["target"]).is_empty()):
 		return false
 	var t: Array = ai_transcript(main, unit, report, target, aim)
