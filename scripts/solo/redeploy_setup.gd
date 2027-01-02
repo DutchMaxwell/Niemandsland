@@ -253,13 +253,22 @@ func coop_state() -> Dictionary:
 	return _coop.duplicate(true)
 
 
-## The question as the host's room state carries it. A start that does not fit the unit's pieces is no start.
-func restore_coop(main: Node, state: Dictionary) -> void:
+## The question as the host's room state carries it; no dictionary is no question. A start that does not fit the unit's
+## pieces is no start.
+func restore_coop(main: Node, state: Variant) -> void:
 	var prev := [int(_coop.get("seat", 0)), int(_coop.get("ask", 0)), str(_coop.get("unit", ""))]
-	_coop = state.duplicate(true)
+	_coop = (state as Dictionary).duplicate(true) if state is Dictionary else {}
 	_coop_sound(main)
 	if prev != [int(_coop.get("seat", 0)), int(_coop.get("ask", 0)), str(_coop.get("unit", ""))]:
-		_coop_expire_undo(main, str(prev[2]))
+		_coop_changed(main, str(prev[2]))
+
+
+## The question changed: a hand that is already moving what it now refuses puts it back, and no Undo reaches behind it.
+func _coop_changed(main: Node, prev_unit: String) -> void:
+	var om: Node = main.object_manager
+	if not str(coop_refusal(main, om.held_pieces(), true)).is_empty():
+		om.put_down(true)
+	_coop_expire_undo(main, prev_unit)
 
 
 ## The question's line for the guided strip: `text` for a table that waits, `own_text` for the seat on turn.

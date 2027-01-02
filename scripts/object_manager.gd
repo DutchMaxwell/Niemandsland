@@ -1088,6 +1088,12 @@ func land_held_turn() -> void:
 	_is_rotating = false
 
 
+## Every piece the hand is moving or turning now.
+func held_pieces() -> Array:
+	var held: Array = (_drag_start_positions.keys() if _is_dragging else []) + _rotation_capture.keys()
+	return held.filter(func(o: Variant) -> bool: return is_instance_valid(o))
+
+
 ## The one end of all that this table holds, turns or lowers. It goes down where it is, as with the mouse and the key. Or it goes `back` to where the
 ## player took it up, and the gesture leaves nothing to undo. `told`: the other tables have seen it on its way and hear where it went back to.
 ## Afterwards no frame and no released key moves a figure.

@@ -110,3 +110,10 @@ static func checkpoint_lost(main: Node) -> bool:
 
 static func deploy_strip_text(main: Node) -> String:
 	return main._solo_deploy_ui_label.text if main._solo_deploy_ui_label != null and main._solo_deploy_ui != null and main._solo_deploy_ui.visible else ""
+
+
+## The host's room state as a host without the question sends it, delivered to `guest`.
+static func deliver_room_without_question(host: Node, guest: Node) -> void:
+	var state: Dictionary = host._build_coop_room_state()
+	state.erase("redeploy_coop")
+	guest._apply_coop_room_state(state)

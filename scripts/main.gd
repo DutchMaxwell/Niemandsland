@@ -4746,8 +4746,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if _coop_guided_running():
 		_coop_forget_local_ready()
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
-	if s.get("redeploy_coop") is Dictionary:
-		_redeploy_setup.restore_coop(self, s["redeploy_coop"])
+	_redeploy_setup.restore_coop(self, s.get("redeploy_coop", {}))
 	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
@@ -12878,14 +12877,91 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool, pi
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
+## `distance > range` print text with one decimal, or two when one decimal would print the same number as the range.
+static func _solo_reach_over_text(distance_in: float, range_in: float, edge_to_edge: bool = false) -> String:
+	var range_int := int(round(range_in))
+	var dist := "%.1f" % distance_in
+	if is_equal_approx(float(dist), float(range_int)):
+		dist = "%.2f" % distance_in
+	return "%s\"%s> %d\"" % [dist, " edge to edge " if edge_to_edge else " ", range_int]
+
+
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
 ## (the reach after the target's cuts and their names, a lost Indirect waiver) plus the table's own measure (B11: the
 ## base-edge gap the ruler shows) and the LOS blocker (#205). A verdict without a record (no session) says its reason.
 func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
 	if bool(v.get("ok", false)):
 		return ""
-	if v.has("refused"):
+	if not str(v.get("refused", "")).is_empty():
 		return str(v["refused"])
+	var guns: Array = (v["refusal"] as Dictionary).get("guns", []) if v.get("refusal") is Dictionary else []
+	# A sight-gate row carries no reach or distance; the legacy shots still hold the table's measure.
+	var unmeasured_sight: bool = not guns.is_empty() and not (v.get("shots", []) as Array).is_empty() and guns.all(
+		func(g: Dictionary) -> bool: return (str(g.get("why", "")) == "no line of sight" or str(g.get("why", "")) == "no model has line of sight") and g.get("range_in") == null and g.get("distance_in") == null)
+	if not guns.is_empty() and not unmeasured_sight:
+		var whys := {}
+		for g in guns:
+			whys[str((g as Dictionary).get("why", ""))] = true
+		if whys.size() == 1:
+			var why := str(whys.keys()[0])
+			if why == "out of range":
+				var near: Dictionary = guns[0]
+				for g in guns:
+					var gd := g as Dictionary
+					if gd.get("shortfall_in") != null and (near.get("shortfall_in") == null or float(gd["shortfall_in"]) < float(near["shortfall_in"])):
+						near = gd
+				var cut := str(near.get("cut", ""))
+				if near.get("distance_in") != null and near.get("range_in") != null:
+					return "out of range (%s%s)" % [
+						_solo_reach_over_text(float(near["distance_in"]), float(near["range_in"]), true), (", " + cut) if cut != "" else ""]
+				return "out of range (%s)" % cut if cut != "" else "out of range"
+			if why == "Limited: used up":
+				var spent: Array = guns.map(func(g: Dictionary) -> String: return str(g.get("weapon", "")))
+				return "no ready ranged weapon: %s used up (Limited, once per game)" % ", ".join(PackedStringArray(spent))
+			if why == "no line of sight" or why == "no model has line of sight":
+				var hold: bool = guns.any(func(g: Dictionary) -> bool: return bool(g.get("hold_lost", false)))
+				var reason := " (Indirect needs a declared Hold)" if CoreActivation.indirect_uses_declaration() else " (Indirect needs Hold: the unit moved this round)"
+				return "no model has line of sight" + (reason if hold else "") + _solo_los_refusal_detail(attacker, target)
+			if why == "Takedown Shot: used up": return "no weapon can fire: the Takedown Shot is used up"
+			if why == "Takedown Shot: declined": return "no weapon can fire: the Takedown Shot was declined"
+			return "no weapon can fire: %s" % why
+		var rank := func(g: Dictionary) -> Array:
+			var why := str(g.get("why", ""))
+			if why == "out of range": return [0, float(g["shortfall_in"]) if g.get("shortfall_in") != null else INF]
+			if why.contains("sight") or why.contains("arc") or why.contains("target model in range"): return [1, 0.0]
+			if why == "no attacks" or why == "no living bearers": return [2, 0.0]
+			if why.contains("used up") or why.contains("declined"): return [3, 0.0]
+			return [4, 0.0]
+		var rows: Array = []
+		for i in guns.size():
+			rows.append([rank.call(guns[i]), i, guns[i]])
+		rows.sort_custom(func(a: Array, b: Array) -> bool:
+			if a[0][0] != b[0][0]: return int(a[0][0]) < int(b[0][0])
+			return float(a[0][1]) < float(b[0][1]) if float(a[0][1]) != float(b[0][1]) else int(a[1]) < int(b[1]))
+		var clause := func(g: Dictionary) -> String:
+			var w := str(g.get("weapon", ""))
+			var why := str(g.get("why", ""))
+			if why == "out of range":
+				var details: Array = []
+				if g.get("distance_in") != null and g.get("range_in") != null:
+					details.append(_solo_reach_over_text(float(g["distance_in"]), float(g["range_in"])))
+				var cut := str(g.get("cut", ""))
+				if cut != "": details.append(cut)
+				return "%s is out of range%s" % [w, (" (" + ", ".join(PackedStringArray(details)) + ")") if not details.is_empty() else ""]
+			var tail := why.split(": ")[1] if why.begins_with("Limited: ") or why.begins_with("Takedown Shot: ") else why
+			if tail == "used up": return "%s is used up" % w
+			if tail == "declined": return "%s is not fired (Takedown Shot declined)" % w
+			if why == "no line of sight" or why == "no model has line of sight": return "%s has no line of sight" % w
+			if why == "no target model in range, arc and sight": return "%s has no target model in range, arc and sight" % w
+			if why == "no target chosen": return "%s has no target chosen" % w
+			if why == "no attacks": return "%s has no attacks" % w
+			if why == "no living bearers": return "%s has no living bearers" % w
+			if why == "outside the front arc": return "%s is outside the front arc" % w
+			return "%s is not fired (%s)" % [w, why]
+		var parts: Array = []
+		for row in rows:
+			parts.append(clause.call(row[2]))
+		return "no weapon can fire: " + "; ".join(PackedStringArray(parts))
 	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
 		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
@@ -14146,17 +14222,16 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 		var owner := unit_owner_slot((u as GameUnit).unit_properties)
 		if owner > 0 and not human_passed.has(owner):
 			(by_owner.get_or_add(owner, []) as Array).append(u)
-	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
-		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
-	ctx["missed"] = by_owner.size() > seats.size()
-	for owner: int in by_owner:
-		if not seats.has(owner):
-			_ambush_unanswered(owner, by_owner[owner])
+	var seats: Array = by_owner.keys()
 	seats.sort()
 	if seats.size() > 1 and seats.has(ctx["last_placer"]):
 		seats.erase(ctx["last_placer"])
 		seats.append(ctx["last_placer"])
 	for owner: int in seats:
+		if owner != _local_slot() and _solo_peer_for_slot(owner) == 0:   # away when their offer comes: none further this round
+			_ambush_unanswered(owner, by_owner[owner])
+			human_passed[owner] = true
+			continue
 		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, int(ctx["last_placer"]), human_passed)
 		_set_ambush_placing(owner)
 		var placed: Array = []
@@ -14165,12 +14240,9 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 			if generation != _ambush_generation:
 				return []
 		else:
-			var answered := await _ask_ambush_owner(owner, round_number, by_owner[owner])
+			await _ask_ambush_owner(owner, round_number, by_owner[owner])   # unanswered: nothing of it arrived
 			if generation != _ambush_generation:
 				return []
-			if not answered:
-				ctx["missed"] = true
-				continue
 			placed = (by_owner[owner] as Array).filter(func(u: GameUnit) -> bool:
 				return not SoloController.unit_in_reserve(u) and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
 		if not placed.is_empty():
@@ -14210,7 +14282,6 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	var last_activator: int = ai_side if _solo_ai_took_last_activation else hu_side
 	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
-	var hu_missed := false
 	var coop_ctx := {"last_placer": int(open.get("last_human_placer", 0)), "human_passed": open.get("human_passed", {}), "passed": passed}
 	while true:
 		if generation != _ambush_generation:
@@ -14232,10 +14303,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 			last = slot
 			if unit == null:
 				passed[ai_side] = true   # no legal spot for any AI reserve right now
-				if hu_missed:
-					passed[hu_side] = true
 			else:
-				hu_missed = false
 				if _scenario_mode:
 					lesson_placement_result.emit("ambush", unit, {})
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
@@ -14254,11 +14322,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
 			last = slot
 			if placed.is_empty():
-				if is_coop_table() and bool(coop_ctx.get("missed", false)) \
-						and not hu_missed and not bool(step.get("alone", false)):
-					hu_missed = true
-				else:
-					passed[hu_side] = true   # "None this round — keep waiting"
+				passed[hu_side] = true   # "None this round — keep waiting", or every partner's offer has ended
 			elif bool(step["refresh_blockers"]):
 				occupied = solo_controller.occupied_from_live_bases()
 				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
