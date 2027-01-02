@@ -4196,10 +4196,18 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
+	return shoot_answer(r)
+
+
+## Shoot-target DOOR answer mapping: `ok`, `shots` and the core's read-only `refusal` detail handed on unchanged;
+## a missing exact replay is the only engine-failure text.
+static func shoot_answer(r: Dictionary) -> Dictionary:
 	if not bool(r.get("exact", false)):
-		return _target_refused(unit, target, "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?"))))
+		return {"ok": false, "refused": "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?")))}
 	var shots: Array = r.get("shots", [])
-	return {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	var out := {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	if r.has("refusal"): out["refusal"] = r["refusal"]
+	return out
 
 
 static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
