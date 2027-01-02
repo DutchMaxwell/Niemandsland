@@ -12,7 +12,7 @@ pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32
     }
     let count = state.carrier_count(u, rule) as usize;
     if (count == 0 && state.carried_at_start(u, rule) == 0) || count == state.positions[u].len()
-        || !speed && !matches!(state.profile(u).game_system.as_str(), "gf" | "gff" | "aof" | "aofs")
+        || !speed && !matches!(state.profile(u).game_system.as_str(), "gf" | "gff" | "aof" | "aofs") && !base_ranges(state, u, u, epoch)
     {
         return Cow::Borrowed(state);
     }
