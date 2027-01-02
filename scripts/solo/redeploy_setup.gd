@@ -314,8 +314,7 @@ func coop_pick(main: Node, objs: Array) -> bool:
 		if prev_ps.values().any(om.piece_in_motion):
 			return false
 		if not _coop_back(main):
-			var held := main.opr_army_manager.game_units.get(prev_uid) as GameUnit
-			main._solo_show_toast("%s: %s cannot go back, its old place is taken. Press Ready or Pass." % [CARD, held.get_name()])
+			main._solo_show_toast("%s: %s cannot go back, its old place is taken. Press Ready or Pass." % [CARD, main.opr_army_manager.game_units[prev_uid].get_name()])
 			return false
 	var start := {}
 	for k: String in ps:
@@ -401,13 +400,10 @@ func _coop_place_taken(main: Node, gu: GameUnit, stood: Dictionary) -> bool:
 	var now := {}
 	for n: Node3D in stood:
 		now[n] = [n.global_position, n.rotation.y]
-		n.global_position = stood[n][0]
-		n.rotation.y = stood[n][1]
+	main.object_manager.put_back(stood)   # this table only: nothing is sent, and nothing is drawn in between
 	var models := gu.get_alive_models_with_attached()
 	var bad := DeployRest.breaks(main, models)
-	for n: Node3D in now:
-		n.global_position = now[n][0]
-		n.rotation.y = now[n][1]
+	main.object_manager.put_back(now)
 	return models.any(bad.has)
 
 
@@ -425,8 +421,7 @@ func _coop_sound(main: Node) -> bool:
 			var r: Variant = (st as Dictionary).get(k)
 			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int)) \
 		and int(gu.unit_properties.get("player_id", 0)) == int(_coop.get("seat", 0)) \
-		and from is Array and (from as Array).all(func(p: Variant) -> bool:   # the spots as the Vanguard setter writes them
-			return p is Array and (p as Array).size() == 2 and (p as Array).all(func(v: Variant) -> bool: return v is float or v is int))
+		and from is Array and (from as Array).all(func(p: Variant) -> bool: return p is Array and (p as Array).size() == 2 and (p as Array).all(func(v: Variant) -> bool: return v is float or v is int))
 	if not ok:
 		_coop["unit"] = ""
 		_coop["start"] = {}
