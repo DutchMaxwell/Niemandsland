@@ -1336,10 +1336,13 @@ impl NmlCore {
             rules_epoch: intent.get("rules_epoch").and_then(|v| v.try_to::<u32>().ok()).unwrap_or(0),
             aircraft_centre_in: intent.get("aircraft_centre_in").map(|v| plain::num(&v)),
         };
-        let answer = nml_core::sim::post_move_fire(fields,
+        let heavy = || plain::flag(&cumbersome.call(&[]));
+        let answer = if let Some(ok) = intent.get("fires") {
+            nml_core::sim::post_move_fire_if(fields, || plain::flag(&ok), heavy)
+        } else { nml_core::sim::post_move_fire(fields,
             || gap.call(&[]).try_to::<f64>().unwrap_or(f64::INFINITY),
             || plain::flag(&sight.call(&[])), || plain::flag(&waiver.call(&[])),
-            || plain::flag(&granted.call(&[])), || plain::flag(&cumbersome.call(&[])));
+            || plain::flag(&granted.call(&[])), heavy) };
         vdict! { "direct" => matches!(answer, Direct | QuickShot), "quick" => answer == QuickShot,
             "retry" => matches!(answer, Retarget | Explain), "pick" => answer == Retarget }
     }
@@ -1450,6 +1453,20 @@ impl NmlCore {
         -> VarDictionary {
         let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
         reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// One target on the current board, with the same seam settings as volley_shots.
+    #[func]
+    fn shot_preview(&mut self, unit: GString, target: GString, held: bool) -> VarDictionary {
+        let seams = self.seams_for_step();
+        let Some((st, statics)) = self.reach_board.as_ref() else { return VarDictionary::new() };
+        let index = |key: GString| st.roster.index.get(&key.to_string()).copied();
+        let (Some(si), Some(ti)) = (index(unit), index(target)) else { return VarDictionary::new() };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let (fires, gap, reach) = nml_core::sim::shot_preview(statics, st, si, ti, terrain, held, seams);
+        vdict! { "fires" => fires, "gap_in" => gap, "reach_in" => reach as i64,
+            "shortfall" => (gap - reach).max(0.), "sight" => !fires && gap <= reach }
     }
 
     /// The inches the block `unit` may Charge `target` on the reach board (`nml_core::activation::block_charge_reach`);

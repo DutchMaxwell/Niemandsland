@@ -10093,6 +10093,33 @@ fn refusal_gun(state: &State, mi: usize, target: &str, pi: usize, p: &ShootProfi
         cut, hold_lost }
 }
 
+/// Live regiment preview. Ask the same unsplit volley for each member's own
+/// attacks and effective reaches. Without a shot, report the least missing
+/// distance (zero means the gun has range but no eligible sight line).
+pub fn shot_preview(
+    statics: &[UnitStatic], st: &State, si: usize, ti: usize, terrain: &Terrain, held: bool, seams: Seams,
+) -> (bool, f64, f64) {
+    let zones = board_zones(terrain, seams.shelf_sight, seams.rules_epoch);
+    let d = chain_gap_in(st, ti, seams, |t| range_gap_in(st, &st.positions[si], si, t));
+    let g = SplitGroup { ti, key: st.key(ti).to_string(), d, mod_d: d, weapons: None };
+    let mut best = (false, f64::INFINITY, 0.);
+    for &mi in std::iter::once(&si).chain(&st.attached[si]) {
+        if st.alive[mi] <= 0 { continue; }
+        let mut sc = Scratch { rules_epoch: seams.rules_epoch, bearers_last: seams.casualties_bearers_last,
+            say_sight: true, ..Default::default() };
+        let Some((gap, _)) = volley_member_shots(statics, st, si, mi, &g, seams, &zones, held, true,
+            &mut sc, &mut Vec::new(), None, |_, _, _, _| {}) else { continue };
+        for (pi, &reach) in sc.reach.iter().enumerate() {
+            if sc.keep.iter().zip(&sc.attacks).any(|(&i, &n)| i == pi && n > 0) { return (true, gap, reach); }
+            let p = &statics[st.roster.profile[mi]].shoot[pi];
+            if !crate::limited::is_spent(p.limited, &st.limited_used[mi], &p.name) && gap - reach < best.1 - best.2 {
+                best = (false, gap, reach);
+            }
+        }
+    }
+    best
+}
+
 /// The volley's per-member weapon selection, the ONE seam both the resolver's parts loop and the read-only
 /// `volley_shots` query use (so the tray and the table's display cannot drift): the member's gap to the group
 /// (`g.d`, or from `EPOCH_73_V36` a joined hero's own nearest gap to the target chain), the range + sight set
@@ -10646,14 +10673,20 @@ pub fn post_move_fire(
     gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
     granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
 ) -> PostMoveFire {
-    use PostMoveFire::*;
-    let FireIntent { kind, shoot, quick, reach, player, rules_epoch, aircraft_centre_in } = intent;
+    let FireIntent { reach, rules_epoch, aircraft_centre_in, .. } = intent;
     let gap = || match aircraft_centre_in {
         Some(centre) if !aircraft_volley_by_edge(rules_epoch) => centre,
         _ => gap(),
     };
+    post_move_fire_if(intent, || reach > 0. && gap() <= reach && (sight() || waiver() || granted()), cumbersome)
+}
+
+/// Regiment callers already have the volley's verdict for the settled target.
+pub fn post_move_fire_if(intent: FireIntent, fires: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool) -> PostMoveFire {
+    use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player, .. } = intent;
     let quick_rush = quick && kind == RUSH;
-    if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
+    if (shoot || quick_rush) && fires() {
         return if quick_rush { QuickShot } else { Direct };
     }
     if reach > 0.0 && !(cumbersome() && kind != HOLD) && (matches!(kind, HOLD | ADVANCE) || quick_rush) {
