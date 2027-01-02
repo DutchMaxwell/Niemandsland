@@ -8709,6 +8709,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 		return
 	var s: Dictionary = _sessions[gu.unit_id]
 	s.erase("dragged_while_shaken")
+	back_rows(gu).map(func(row: Array) -> void: main.object_manager.walks.finish(row[0], true))
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
