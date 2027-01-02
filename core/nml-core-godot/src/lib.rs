@@ -4559,8 +4559,8 @@ impl NmlCore {
 
     /// Why a player's Vanguard placement breaks its rule (`deployment::vanguard_place_break`). `query_json`: `{"unit":
     /// [base...], "from": [[x_m, z_m]...] (where each of them was deployed), "enemies", "enemy_facts": [[vanguard, reserved,
-    /// off_table]...], "others", "reach_in", "epoch"}`, bases as in `deploy_break`. Returns `{"kind": "" | "too_far" |
-    /// "enemy_gap" | "too_close", "far_in", "gap_in", "enemy", "other", "limit_in"}`.
+    /// off_table]...], "others", "reach_in", "epoch", "moves"?: [bool per model of "unit"]}`, bases as in `deploy_break`. Returns `{"kind": "" | "too_far" |
+    /// "fixed" | "enemy_gap" | "too_close", "model", "far_in", "gap_in", "enemy", "other", "limit_in"}`.
     #[func]
     fn vanguard_place_break(&self, query_json: GString) -> VarDictionary {
         use nml_core::deployment::{DeployBreak, VanguardBreak};
@@ -4572,7 +4572,8 @@ impl NmlCore {
         let (kept, foes) = counted_foes(&q, block_on);
         let mut d = VarDictionary::new();
         let unit = judged_bases(&q["unit"], block_on);
-        let kind = match nml_core::deployment::vanguard_place_break(&unit, &from, &foes, q["reach_in"].as_f64().unwrap_or(0.0), epoch) {
+        let may: Vec<bool> = q["moves"].as_array().map(|a| a.iter().map(|v| v.as_bool().unwrap_or(true)).collect()).unwrap_or_default();
+        let kind = match nml_core::deployment::vanguard_place_break_by(&unit, &from, &may, &foes, q["reach_in"].as_f64().unwrap_or(0.0), epoch) {
             None => match block_neighbour(&q, &unit, block_on) {
                 Some(DeployBreak::TooClose { gap_in, other }) => {
                     d.set("gap_in", gap_in);
@@ -4581,6 +4582,10 @@ impl NmlCore {
                 }
                 _ => "",
             },
+            Some(VanguardBreak::Fixed { model }) => {
+                d.set("model", model as i64);
+                "fixed"
+            }
             Some(VanguardBreak::TooFar { far_in, limit_in }) => {
                 d.set("far_in", far_in);
                 d.set("limit_in", limit_in);

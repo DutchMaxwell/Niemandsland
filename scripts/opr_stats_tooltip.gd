@@ -177,9 +177,9 @@ func _reveal() -> void:
 	modulate.a = 0.0
 	_reveal_gen += 1
 	var gen := _reveal_gen
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if gen != _reveal_gen or not visible:
+	await PromptCard.next_frame(self)
+	await PromptCard.next_frame(self)
+	if not is_inside_tree() or gen != _reveal_gen or not visible:
 		return
 	reset_size()
 	_update_position()
