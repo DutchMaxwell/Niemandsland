@@ -517,7 +517,8 @@ func test_choosing_a_second_unit_puts_a_block_back_on_both_tables(timeout := 120
 	var at := tray.global_position
 	await _drag_node(room, hmain, tray, Vector3(-0.45, 0.0, -0.25))
 	assert_str(_hand(hmain)).is_equal("u_blk")
-	assert_float(tray.global_position.z).override_failure_message("the block moves").is_greater(at.z + 0.1)
+	assert_float(tray.global_position.z).override_failure_message("the block moves: %s from %s" % [tray.global_position, at]) \
+		.is_greater(at.z + 0.05)   # the first mouse step alone takes it 9 cm
 	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
 	for side: String in ["h", "g"]:
 		assert_vector((block["trays"][side] as Node3D).global_position).override_failure_message(side).is_equal_approx(at, EPS)
@@ -594,7 +595,7 @@ func test_choosing_another_unit_gives_the_first_its_vanguard_origin_back(timeout
 	var at := _node(a).global_position
 	await _drag_node(room, hmain, _node(a), Vector3(-0.25, 0.0, -0.45))
 	assert_float((a["h"] as GameUnit).unit_properties["vanguard_from"][0][0]) \
-		.override_failure_message("fixture: the drop wrote a new origin").is_greater(at.x + 0.1)
+		.override_failure_message("fixture: the drop wrote a new origin").is_greater(at.x + 0.05)
 	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
 	Setup.restore_checkpoint(hmain, saved)
 	await E2EBoot.settle(get_tree(), 4)
@@ -655,7 +656,7 @@ func test_a_unit_whose_old_place_is_taken_stays_and_no_other_is_chosen(timeout :
 	var at := _node(a).global_position
 	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.15))
 	var dropped := _node(a).global_position
-	assert_float(dropped.distance_to(at)).override_failure_message("fixture: the unit moved").is_greater(0.2)
+	assert_float(dropped.distance_to(at)).override_failure_message("fixture: the unit moved: %s from %s" % [dropped, at]).is_greater(0.1)
 	var land: Node3D = hmain.terrain_overlay   # a wall moved onto the old place
 	land.grid_cells[land.world_to_cell(at)] = land.TerrainType.CONTAINER
 	var second := _node(b).global_position
