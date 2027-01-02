@@ -7490,7 +7490,7 @@ fn reach_member(state: &State, bearer: usize, u: usize, range: f64, sight: bool,
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
 /// model of its whole chain, the host and its LIVING joined heroes (`gap(t)` measures one chain unit; the table's
 /// `_note_nearest_model_reach`). Older records and a lone host keep `gap(ti)`, byte for byte.
-fn chain_gap_in(state: &State, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> f64 {
+pub(crate) fn chain_gap_in(state: &State, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> f64 {
     let mut best = gap(ti);
     if seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) {
         for &h in state.attached[ti].iter().filter(|&&h| state.alive[h] > 0) {
@@ -16622,7 +16622,7 @@ pub(crate) fn terrain_debuff_folds(
 const RETREAT_GOAL_IN: f64 = 100.0;
 /// S10-a — `SoloController.KITE_RANGE_MARGIN_IN` :61 — the kite holds a
 /// measuring hair INSIDE range so the post-move shot never flips on floats.
-const KITE_RANGE_MARGIN_IN: f64 = 0.25;
+pub(crate) const KITE_RANGE_MARGIN_IN: f64 = 0.25;
 
 /// Rules-must-log: each S10 arm names its rule on stderr when NML_TRACE_RULES=1.
 /// Off by default — the fast core stays silent in gates and rollouts.
@@ -16696,7 +16696,8 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
 /// table's own body: (a) the in-range shooter's KITE step
 /// (solo_controller.gd:2218-2222 via `_move_away` :4761), (b) the goal stop —
 /// objective moves are granted min(band, goal_dist) (:2207/:2216) and so end
-/// AT the marker instead of spending the band past it. `*hold` = the table
+/// AT the marker instead of spending the band past it. From epoch 277 (a) is
+/// off: the menu names the real goal. `*hold` = the table
 /// moves nothing at all (the kite's zero step).
 #[allow(clippy::too_many_arguments)] // the eighth is the epoch that decides the goal stop
 fn s10_dest_arms(
@@ -16712,7 +16713,9 @@ fn s10_dest_arms(
     let centre = geom::centre(&next.positions[si]);
     // The retreat candidate's dest is exactly 100" out (ai_planner.gd:1077) —
     // no other dest on a 6x4' board (86.7" diagonal) can match that distance.
+    // From the fall-back-goal epoch the menu names the real goal, and no goal is rewritten.
     let retreat = kind == ADVANCE
+        && !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL)
         && (geom::length(geom::sub(geom::to_f32(dest), centre)) as f64 - RETREAT_GOAL_IN * IN2M)
             .abs()
             < 1e-3;
@@ -18093,8 +18096,16 @@ fn resolve_with(
     // translation still stands.
     if placed.is_none() && seams.movement && !seams.move_rigid && kind != CHARGE && band_in > 0.0 && !flew {
         if let (Cover::Board(t), Some(dest)) = (cover, action.dest) {
-            let (dest, band) =
+            let (dest, mut band) =
                 s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold, seams.rules_epoch);
+            // A fall back is handed the way to its goal across the table at most, a marker the whole band, as the table does
+            // (`execute_intent`, `_marker_reach_in`). With inches left over the walk steps past Dangerous ground at the goal.
+            if kind == ADVANCE && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL) {
+                let from = geom::to_f64(geom::centre(&next.positions[si]));
+                let way_in = (dest[0] - from[0]).hypot(dest[2] - from[2]) / IN2M;
+                if way_in < band && !next.objectives.iter().any(|o| (o.pos[0] - dest[0]).hypot(o.pos[2] - dest[2]) < 0.001)
+                    && crate::menu::fall_back_goal(&next, t, statics, si, seams.rules_epoch) == Some(dest) { band = way_in; }
+            }
             if !hold {
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
                 let goal = geom::to_f32(dest);
