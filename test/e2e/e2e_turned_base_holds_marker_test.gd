@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## AoF: Regiments from epoch 279: at the round's end a block holds a marker its real, turned base reaches within 3", a corner included
-## (AoF: Regiments Advanced Rules v3.6.1 p.5 and p.7). Solo, hotseat and online host. Real: the main scene, an imported block on its tray,
-## the table's round end. Constructed: where tray and marker stand.
+## (AoF: Regiments Advanced Rules v3.6.1 p.5 and p.7), and a marker it carries is as near to the table edge as that base. Solo, hotseat and
+## online host. Real: the main scene, an imported block on its tray, the table's round end and its verdict. Constructed: where tray and marker stand.
 
 const Rounds := preload("res://test/support/round_harness.gd")
 const REACH_M := 3.0 * 0.0254
@@ -14,6 +14,7 @@ var _t: SkirmishTable
 func after_test() -> void:
 	if _t != null:
 		await _t.teardown()
+	SoloController.mission_reset("end", {})
 	_t = null
 
 
@@ -57,3 +58,24 @@ func test_a_turned_corner_holds_the_marker(seat: String, test_parameters := [["S
 	assert_int(_t.count("Objective 1 seized")).is_equal(0)
 	assert_int(_holder(guards, -HAIR_M, 279)).override_failure_message("the corner reaches the marker").is_equal(1)
 	assert_int(_t.count("Objective 1 seized by")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+
+
+## The Guards attack and carry the relic. The turned corner of the model that stands nearest to the edge ends `short_m` before the last 6" of the
+## table. Who wins?
+func _winner(guards: GameUnit, short_m: float, epoch: int) -> String:
+	_t.need_epoch(epoch)
+	var sc: SoloController = _t.main.solo_controller
+	sc._core_header_done = false
+	var nearest: float = guards.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x).max()
+	var tray: RegimentTray = _t.main.opr_army_manager.regiments[guards.unit_id].tray
+	tray.global_position.x += 30.0 * 0.0254 - CORNER_M - short_m - nearest   # half of a 72" table less 6"
+	SoloController.mission_reset("extract", {}, [{"carry": true, "carried_by": guards.unit_id}])
+	SoloController.mission_roles = {"attacker": 1, "defender": 2}
+	return sc.end_verdict([1], guards.models.size(), 1)
+
+
+func test_a_carried_marker_reaches_the_edge_from_the_turned_corner(seat: String, test_parameters := [["S"], ["H"], ["O"]]) -> void:
+	var guards := await _rank(seat)
+	assert_str(_winner(guards, 0.0001, 279)).override_failure_message("a tenth of a millimetre short").is_equal("p2")
+	assert_str(_winner(guards, 0.0, 278)).override_failure_message("below the epoch the base is a circle").is_equal("p2")
+	assert_str(_winner(guards, 0.0, 279)).override_failure_message("the corner is within 6 inches").is_equal("p1")

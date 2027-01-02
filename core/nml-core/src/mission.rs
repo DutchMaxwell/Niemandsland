@@ -447,8 +447,9 @@ pub fn mission_winner(
 
 /// R11a: a marker's horizontal point in inches — a CARRIED marker sits at its
 /// carrier's first model, less that model's base radius (the carrier's nearest
-/// base edge, the same measure as `control_gap_in`); a free one at its spot.
-pub(crate) fn marker_point_in(state: &State, i: usize) -> Option<([f64; 2], f64)> {
+/// base edge, the same measure as `control_gap_in`); a free one at its spot. The second pair is how far that base reaches along x and along z:
+/// its radius. A block carries as a whole from epoch 279: the middle and the half extents of all its real, turned bases.
+pub(crate) fn marker_point_in(state: &State, i: usize) -> Option<([f64; 2], [f64; 2])> {
     let mk = state.markers_meta.get(i)?;
     if mk.destroyed {
         return None;
@@ -457,10 +458,11 @@ pub(crate) fn marker_point_in(state: &State, i: usize) -> Option<([f64; 2], f64)
         let k = mk.carried_by as usize;
         let p = *state.positions.get(k)?.first()?;
         let r = state.radii.get(k).and_then(|rs| rs.first()).copied().unwrap_or(0.0);
-        return Some(([p[0] / IN2M, p[2] / IN2M], r / IN2M));
+        let (at, reach) = crate::regiment::marker_span(state, k, state.command_epoch).unwrap_or(([p[0], p[2]], [r; 2]));
+        return Some((at.map(|m| m / IN2M), reach.map(|m| m / IN2M)));
     }
     let p = state.objectives.get(i)?.pos;
-    Some(([p[0] / IN2M, p[2] / IN2M], 0.0))
+    Some(([p[0] / IN2M, p[2] / IN2M], [0.0; 2]))
 }
 
 /// Table coordinates are [x, z]. Keep the original +/-1 for the z edges in saved games.
@@ -477,7 +479,7 @@ pub fn escort_winner(state: &State, deploy_edge: i64, span_in: f64) -> &'static 
     }
     let target = -(deploy_edge.signum() as f64);
     let home = (0..state.markers_meta.len()).filter_map(|i| marker_point_in(state, i)).any(
-        |(p, r)| span_in / 2.0 - target * p[axis] - r <= 6.0 + CONTROL_EPS,
+        |(p, r)| span_in / 2.0 - target * p[axis] - r[axis] <= 6.0 + CONTROL_EPS,
     );
     if home { if att == 1 { "p2" } else { "p1" } } else if att == 1 { "p1" } else { "p2" }
 }
@@ -490,7 +492,7 @@ pub fn extract_winner(state: &State, table_w_in: f64, table_d_in: f64) -> &'stat
         return "draw";
     }
     let out = (0..state.markers_meta.len()).filter_map(|i| marker_point_in(state, i)).any(|(p, r)| {
-        let gap = (table_w_in / 2.0 - p[0].abs()).min(table_d_in / 2.0 - p[1].abs()) - r;
+        let gap = (table_w_in / 2.0 - p[0].abs() - r[0]).min(table_d_in / 2.0 - p[1].abs() - r[1]);
         gap <= 6.0 + CONTROL_EPS
     });
     if out == (att == 1) { "p1" } else { "p2" }
