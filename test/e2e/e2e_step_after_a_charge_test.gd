@@ -445,3 +445,69 @@ func test_dash_is_offered_after_the_step() -> void:
 	assert_bool(CoreActivation.last_move_open(_runner)).is_true()
 	assert_bool(await _t.press(_runner, "End activation")).override_failure_message(_said()).is_true()
 	await _over("H")
+
+
+## The imported unit at rules epoch 249 where only the squad, or only its Hero, has the rule: [who may step, who stays].
+func _one_part_has_the_step(seat: String, hero_has_it: bool) -> Array:
+	await _import(seat, [])
+	_t.need_epoch(249)
+	var hero: GameUnit = _runner.get_attached_heroes()[0]
+	var who: GameUnit = hero if hero_has_it else _runner
+	who.unit_properties["special_rules"] = (who.unit_properties.get("special_rules", []) as Array) + ["Hit & Run"]
+	return [who, _runner if hero_has_it else hero]
+
+
+## The card names who may step. A drag that takes one of the others along goes back at once; the step of the others alone stands,
+## and only their use is spent.
+func test_only_the_bearers_of_a_joined_unit_step(hero_has_it: bool, test_parameters := [[false], [true]]) -> void:
+	var t := await _one_part_has_the_step("H", hero_has_it)
+	var who: GameUnit = t[0]
+	var other: GameUnit = t[1]
+	await _charge()
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
+	assert_str(_step_card()).contains("Hit & Run: %s may step out of the melee. Stays put: %s." % [who.get_name(), other.get_name()])
+	var cap := int(_t.main.object_manager._movement_cap)
+	var before := _spots()
+	await _t.walk(_runner, -0.9, 0.0, cap, _runner.get_alive_models_with_attached())
+	_all_went(before, 0.0, "the whole unit in the hand")
+	assert_int(_t.count("Hit & Run: only %s may step. Drag them on their own." % who.get_name())).override_failure_message(_said()).is_equal(1)
+	var held := _places(other)
+	var from := _places(who)
+	await _t.walk(_runner, -0.9, 0.0, cap, who.get_alive_models())
+	_key(KEY_ENTER)
+	await _over("H")
+	assert_array(_places(other)).override_failure_message(_said()).is_equal(held)
+	for i in from.size():
+		assert_float((from[i] as Vector2).distance_to(_places(who)[i])).override_failure_message(_said()).is_equal_approx(0.9, 0.05)
+	assert_array([who, other].map(func(u: GameUnit) -> bool: return int(u.unit_properties.get("hit_and_run_round", -1)) == 1)).is_equal([true, false])
+
+
+func _places(gu: GameUnit) -> Array:
+	return gu.get_alive_models().map(func(m: ModelInstance) -> Vector2: return Vector2(m.node.global_position.x, m.node.global_position.z) / INCH)
+
+
+## The owner sits at the other table: the question that travels there carries the names, so that table says and holds the same.
+func test_the_owners_table_names_the_same_members() -> void:
+	var t := await _one_part_has_the_step("O", true)
+	var who: GameUnit = t[0]
+	var other: GameUnit = t[1]
+	_t.seat_guest(12.0)
+	_t.net.my_slot = 2   # the host; the unit is the guest's
+	_t.net.is_host = true
+	_t.net.wire.clear()
+	var ask := func() -> void: await _t.main._owner_choice(_runner, "post_melee:%s:step" % _runner.unit_id,
+		["3", "step", "Hit & Run", "stays:%s" % other.unit_id], "Hit & Run")
+	ask.call_deferred()
+	await _t.runner.simulate_frames(4)
+	var asked: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_roll")
+	assert_int(asked.size()).is_equal(1)
+	_t.net.my_slot = 1
+	_t.net.is_host = false
+	_t.main._rpc_request_roll(asked[0].p, 2)
+	await _t.runner.simulate_frames(6)
+	assert_str(_step_card()).contains("Hit & Run: %s may step out of the melee. Stays put: %s." % [who.get_name(), other.get_name()])
+	var before := _spots()
+	await _t.walk(_runner, -0.9, 0.0, int(_t.main.object_manager._movement_cap), _runner.get_alive_models_with_attached())
+	_all_went(before, 0.0, "the whole unit in the hand at the owner's table")
+	_key(KEY_ESCAPE)
+	await _t.runner.simulate_frames(6)

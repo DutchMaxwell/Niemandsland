@@ -196,7 +196,10 @@ fn a_member_steps_out_of_a_melee_by_his_own_rule() {
             let game = joined_charger(rules);
             let run = |answer: &str| charge_at(NEW, true, 6, &game, &[(ID, answer)]);
             let ActStep::NeedChoice { landings, options, .. } = run("") else { panic!("no question for {rules:?}") };
-            assert_eq!(options, ["3".to_string(), "step".into(), rule.into()]);
+            // who may not step is named, so that the table can hold it: nothing is added where all may
+            let mut hints = vec!["3".to_string(), "step".into(), rule.into()];
+            hints.extend((0..2).find(|&u| !may[u]).map(|u| format!("stays:{}", game.0.roster.keys[u])));
+            assert_eq!(options, hints);
             let at = |u: usize| landings.iter().rev().find(|l| l.unit == u && !l.moved_to.is_empty()).unwrap().moved_to[0];
             for inches in [[0.4, 0.0], [0.0, 0.4], [1.0, 1.0]] { // one of them alone stays beside the other
                 let ok = (0..2).all(|u| may[u] || inches[u] == 0.0);
