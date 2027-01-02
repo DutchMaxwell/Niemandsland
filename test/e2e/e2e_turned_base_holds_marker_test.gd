@@ -60,14 +60,15 @@ func test_a_turned_corner_holds_the_marker(seat: String, test_parameters := [["S
 	assert_int(_t.count("Objective 1 seized by")).override_failure_message("\n".join(_t.lines)).is_equal(1)
 
 
-## The Guards attack and carry the relic. The turned corner of the model that holds it ends `short_m` before the last 6" of the table. Who wins?
+## The Guards attack and carry the relic. The turned corner of the model that stands nearest to the edge ends `short_m` before the last 6" of the
+## table. Who wins?
 func _winner(guards: GameUnit, short_m: float, epoch: int) -> String:
 	_t.need_epoch(epoch)
 	var sc: SoloController = _t.main.solo_controller
 	sc._core_header_done = false
-	var holder: Vector3 = (guards.models[0] as ModelInstance).node.global_position
+	var nearest: float = guards.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x).max()
 	var tray: RegimentTray = _t.main.opr_army_manager.regiments[guards.unit_id].tray
-	tray.global_position.x += 30.0 * 0.0254 - CORNER_M - short_m - holder.x   # half of a 72" table less 6"
+	tray.global_position.x += 30.0 * 0.0254 - CORNER_M - short_m - nearest   # half of a 72" table less 6"
 	SoloController.mission_reset("extract", {}, [{"carry": true, "carried_by": guards.unit_id}])
 	SoloController.mission_roles = {"attacker": 1, "defender": 2}
 	return sc.end_verdict([1], guards.models.size(), 1)
