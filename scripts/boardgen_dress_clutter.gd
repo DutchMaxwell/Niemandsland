@@ -100,7 +100,7 @@ func plan(ctx: DressContext) -> Array[DressPlacement]:
 		elif str(ctx.layout["cells"][i]["lot_kind"]) == "Rough" and _pick(i, 7, 10) < YARD_IN_TEN:
 			var turn := Vector2.from_angle(_pick(i, 9, 4) * PI * 0.5)
 			_try(ctx, out, taken, YARD[_pick(i, 8, YARD.size())], mid, turn)
-	_litter(ctx, out, BoardgenDressRules._ladder_zones(ctx.layout))
+	_litter(ctx, out)
 	return out
 
 
@@ -146,7 +146,7 @@ static func _pick(i: int, salt: int, n: int) -> int:
 ## gate + eaves, times 1 + litter gain x damage; each a turned, stretched cluster inside its cell,
 ## its top under FLAT (the TRAP: origin at the cell's top + at most LITTER_LIFT_IN), never in a
 ## ladder strip.
-func _litter(ctx: DressContext, out: Array[DressPlacement], strips: Array[Rect2]) -> void:
+func _litter(ctx: DressContext, out: Array[DressPlacement]) -> void:
 	var gates := _gate_cells(ctx)
 	for i in (ctx.layout["cells"] as Array).size():
 		var c: Dictionary = ctx.layout["cells"][i]
@@ -178,15 +178,16 @@ func _litter(ctx: DressContext, out: Array[DressPlacement], strips: Array[Rect2]
 				(_pick(s, 17, 1000) / 500.0 - 1.0) * maxf(room.y, 0.0)
 			)
 			var q := mid + off
-			if BoardgenDressVegetation._hits(Rect2(q - reach, reach * 2.0), strips):
-				continue
 			var spec := ctx.spec(module)
 			var lift := clampf(BoardgenDressRules.FLAT - spec.aabb_hi.y, 0.0, LITTER_LIFT_IN)
 			var xf := Transform3D(
 				Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(size.x, 1.0, size.y)),
 				Vector3(q.x, top + lift, q.y)
 			)
-			out.append(DressPlacement.new(module, BoardgenDressVegetation._metres(xf), "clutter"))
+			var p := DressPlacement.new(module, BoardgenDressVegetation._metres(xf), "clutter")
+			if BoardgenDressRules.in_ladder_strip(ctx, p):
+				continue
+			out.append(p)
 
 
 ## The extra density of a cell: wall feet (and the eaves of a roofed one), a lane mouth, a gate.
