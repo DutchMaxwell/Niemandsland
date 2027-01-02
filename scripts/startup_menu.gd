@@ -649,10 +649,17 @@ func _on_update_failed(reason: String, dialog: AcceptDialog, updater: SelfUpdate
 	if is_instance_valid(dialog):
 		dialog.queue_free()
 	diorama.rest(not old_works)   # files that may not be whole are not read again
-	_show_notice("Update not installed", SelfUpdater.notice(reason, old_works, UpdateChecker.RELEASES_PAGE_URL))
+	var card := _show_notice("Update not installed", SelfUpdater.notice(reason, old_works, UpdateChecker.RELEASES_PAGE_URL))
 	# Open the browser only AFTER the message is up: shell_open raises the browser over the
 	# game window, so a dialog shown afterwards is hidden behind it and never read.
 	OS.shell_open(url)  # fallback: the player downloads + unzips manually
+	if not old_works and (await card.answer(null)) != null:   # nobody plays on over files that may have changed underneath
+		_end_game()
+
+
+func _end_game() -> void:
+	get_tree().quit()
+
 
 # ===== Online Multiplayer =====
 
