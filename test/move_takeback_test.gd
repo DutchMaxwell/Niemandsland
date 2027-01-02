@@ -25,7 +25,7 @@ class OtherTable extends Node:
 
 
 func test_taking_back_a_joined_hero_sends_the_squads_deployment_after_its_position(
-		both: bool, test_parameters := [[false], [true]]) -> void:
+		both: bool, _test_parameters := [[false], [true]]) -> void:
 	var peer: OtherTable = auto_free(OtherTable.new())
 	var um: UndoManager = auto_free(UndoManager.new())
 	add_child(um)
@@ -48,7 +48,8 @@ func test_taking_back_a_joined_hero_sends_the_squads_deployment_after_its_positi
 	um.undo_for(0)
 	await get_tree().process_frame
 	assert_array(squad.unit_properties[VanguardPlacement.FROM]).is_equal(old)
-	assert_array(peer.sent).is_equal([pos, Vector3.ZERO, [squad, old]] if both else [pos, [squad, old]])
+	var expected := [pos, Vector3.ZERO, [squad, old]] if both else [pos, [squad, old]]
+	assert_array(peer.sent).is_equal(expected)
 	assert_bool(hero.unit_properties.has(VanguardPlacement.FROM)).is_false()
 	squad.unit_properties.erase("attached_heroes")
 
