@@ -471,15 +471,14 @@ static func wound_prompt_unit(main: Node) -> GameUnit:
 
 
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
-## click `target`'s model `index` (-1 = right-click, which ends the list).
+## click `target`'s model `index` (-1 = right-click: the recommended pick, ends the list).
 ## False when no click is waiting.
-static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
-	if main._solo_model_pick.is_empty():
+static func wound_pick(main: Node, target: GameUnit = null, index: int = -1) -> bool:
+	var pick: Dictionary = main._solo_model_pick
+	var outcome: Array = pick.get("outcome", [])
+	if not pick.has("outcome") or not outcome.is_empty():
 		return false
-	var outcome: Array = main._solo_model_pick["outcome"]
-	if not outcome.is_empty():
-		return false
-	outcome.append({} if index < 0 else {"unit": target, "index": index})
+	outcome.append(pick.get("recommended", {}) if index < 0 else {"unit": target, "index": index})
 	return true
 
 
