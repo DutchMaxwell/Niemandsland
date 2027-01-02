@@ -139,13 +139,13 @@ static func drawn_zone(corners_m: Array) -> Dictionary:
 	return {"rect": Rect2(lo, hi - lo), "shapes": [poly]}
 
 
-## The player-drawn zone of `slot` on the table `overlay` (a TerrainOverlay) as `drawn_zone` gives it, {} unless the table
-## shows Custom Zones: the zone drawn in that slot's colour, the other player's once the colours are swapped at the side
+## The player-drawn zone of `side` on the table `overlay` (a TerrainOverlay) as `drawn_zone` gives it, {} unless the table
+## shows Custom Zones: the zone drawn in that side's colour, the other player's once the colours are swapped at the side
 ## pick (`TerrainOverlay._zone_color`).
-static func drawn_zone_of(overlay: Node, slot: int) -> Dictionary:
+static func drawn_zone_of(overlay: Node, side: int) -> Dictionary:
 	if overlay == null or int(overlay.get("current_deployment_type")) != 2:   # TerrainOverlay.DeploymentType.CUSTOM
 		return {}
-	var key: int = 3 - slot if bool(overlay.get("deployment_colors_flipped")) else slot
+	var key: int = 3 - side if bool(overlay.get("deployment_colors_flipped")) else side
 	return drawn_zone(overlay.get("custom_zone_player1") if key == 1 else overlay.get("custom_zone_player2"))
 
 
