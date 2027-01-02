@@ -6153,6 +6153,24 @@ pub enum VanguardBreak {
     TooFar { far_in: f64, limit_in: f64 },
     /// A base stands `gap_in` from base `enemy`; the rule asks for more than `limit_in`.
     EnemyGap { gap_in: f64, enemy: usize, limit_in: f64 },
+    /// Model `model` has no such rule and stands off the spot it was deployed on.
+    Fixed { model: usize },
+}
+
+/// `vanguard_place_break` for a joined unit whose members answer for themselves (GF / AoF Core Rules v3.6.1 p. 2, Hero):
+/// `may_move` holds one answer per model of `unit` (a missing one = yes). A model without the rule does not move from the
+/// spot it was deployed on; the reach and the enemy gap are asked of the models that may move. Below the epoch the answers
+/// say nothing.
+pub fn vanguard_place_break_by(unit: &[JudgedBase], from: &[(f64, f64)], may_move: &[bool], enemies: &[JudgedBase], reach_in: f64, rules_epoch: u32) -> Option<VanguardBreak> {
+    let joined = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES);
+    let may = |i: usize| !joined || may_move.get(i).copied().unwrap_or(true);
+    if let Some(model) = (0..unit.len().min(from.len())).find(|&i| !may(i) && v2_dist(unit[i].pos, from[i]) > 0.0) {
+        return Some(VanguardBreak::Fixed { model });
+    }
+    // bases and spots are sifted each on its own, so a missing spot drops no base from the enemy gap
+    let moved: Vec<JudgedBase> = unit.iter().enumerate().filter(|(i, _)| may(*i)).map(|(_, m)| *m).collect();
+    let spots: Vec<(f64, f64)> = from.iter().enumerate().filter(|(i, _)| may(*i)).map(|(_, f)| *f).collect();
+    vanguard_place_break(&moved, &spots, enemies, reach_in, rules_epoch)
 }
 
 /// GF / AoF army books v3.6.1, Vanguard (Union Assault, Fanatic, Drakesworn read the same): a deployed unit may be placed

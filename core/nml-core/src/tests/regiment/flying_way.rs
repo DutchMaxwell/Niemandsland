@@ -305,7 +305,7 @@ fn the_targets_own_closing_names_what_it_passes() {
     let b = Pose::from(&crate::regiment::block(&st, NEAR).unwrap());
     let to = |x: f64| Pose { centre: [b.centre[0] + x * IN2M, 0.0, b.centre[2]], ..b };
     for (x, lines) in [(0.5, 0), (8.0, 1)] {
-        let hit = crate::mv::block::ChargeHit { side: crate::regiment::Arc::Front, target: Some(to(x)), via: b };
+        let hit = crate::mv::block::ChargeHit { unit: 1, side: crate::regiment::Arc::Front, target: Some(to(x)), via: b };
         let (mut tray, mut shot) = (Tray::supplied(vec![]), ShootResult::default());
         let seams = Seams { rules_epoch: ALIGN, no_dangerous: true, ..Default::default() };
         crate::dangerous::closing_toll(&[], &st, &mut st.clone(), NEAR, &hit, Cover::Board(&open()), seams, &mut tray, &mut shot);

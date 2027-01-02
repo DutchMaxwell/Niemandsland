@@ -466,6 +466,9 @@ const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
 static var _count := 0
+## The Caster Group caster the core's board of this activation carries (`_core_plan`'s filled plain): unit id -> live
+## slot, written into the recorded act state so a replay casts from the same model, also when nobody chose.
+static var _casters: Dictionary = {}
 
 
 static func _dump_stream() -> FileAccess:
@@ -495,6 +498,7 @@ static func active() -> bool:
 ## a terrain fallback when `terrain_cb` is invalid.
 static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 		school_world: Dictionary = {}, owner: int = 0) -> Dictionary:
+	_casters.clear()
 	var f := _dump_stream()
 	if f == null or _count >= _max:
 		return {}
@@ -521,11 +525,27 @@ static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 	return out
 
 
+## The caster slots the core's board of this activation carries (`_core_plan`'s filled plain, `fill_casters_in_plain`):
+## the recorded act state takes them, so a replay casts from the same model, also when nobody chose.
+static func note_casters(plain: Dictionary) -> void:
+	_casters.clear()
+	for uid in plain.get("units", {}):
+		var row: Dictionary = plain["units"][uid]
+		if row.has("caster_bearer"):
+			_casters[str(uid)] = int(row["caster_bearer"])
+
+
 ## Post-pick write (OUTPUT): call once the final core pick is settled.
 ## `pending` is begin()'s return value — {} (env off / cap hit) is a silent no-op.
 static func finish(pending: Dictionary, pick: Dictionary) -> void:
 	if pending.is_empty() or _stream == null or _count >= _max:
 		return
+	var recorded: Dictionary = (pending.get("state", {}) as Dictionary).get("units", {})
+	for uid in _casters:
+		var su: Variant = recorded.get(uid)
+		if su is Dictionary and not (su as Dictionary).has("caster_bearer"):
+			(su as Dictionary)["caster_bearer"] = int(_casters[uid])
+	_casters.clear()
 	pending["pick"] = _flatten_vec3(pick)
 	# Search-trace bookkeeping: read once, then reset so the next activation
 	# never carries this one's stale trace forward.
@@ -582,11 +602,24 @@ static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: flo
 ## The members' start rolls of one activation, a row each: all of them or, where the row limit would cut them, none. One bearer
 ## alone on record would replay the other one without his inches and keep a fresh roll from him.
 static func traced_rolls(act: int, own: Dictionary) -> void:
-	if _dump_stream() != null and _header_written and _count + own.size() > _max:
-		push_warning("AiActRecorder: the %d start rolls of act %d do not fit under the row limit, none recorded" % [own.size(), act])
+	if not _rows_fit(act, own.size(), "start rolls"):
 		return
 	for key in own:
 		traced(act, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
+
+
+static func _rows_fit(act: int, rows: int, what: String) -> bool:
+	if _dump_stream() == null or not _header_written or _count + rows <= _max:
+		return true
+	push_warning("AiActRecorder: the %d %s of act %d do not fit under the row limit, none recorded" % [rows, what, act])
+	return false
+
+
+## The members of a joined unit (`keys`) that were set down before the attack, a row each, all or none as above. Without them a replay sets
+## down everybody who may go (the core's `placement::CHOSEN`).
+static func placed_members(act: int, keys: Array) -> void:
+	for key in keys if _rows_fit(act, keys.size(), "placed members") else []:
+		traced(act, "placed", [], 0, 0.0, str(key))
 
 
 ## AI-G4 H1a (rules 3.6, EPOCH_73_V36): the units the activation's CAST LEG changed (and, from the activation's start,
@@ -704,6 +737,7 @@ static func close() -> void:
 	_checked = false
 	_header_written = false
 	_count = 0
+	_casters.clear()
 	# The resolver closure binds its owner (main / the test suite). Leaving it in
 	# this static past that owner's death is the exit-134 heap-corruption class
 	# documented at the top of ai_planner_act_recorder_test.gd — release it HERE,

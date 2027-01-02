@@ -23,8 +23,8 @@
 //! `rotation.y`) are measured by their closest points: the book measures between two models from the closest point of
 //! their bases (AoF: Regiments Advanced Rules v3.6.1, Measuring Distances). Touching edges are 0 apart.
 
-use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING};
-use crate::state::State;
+use crate::acts::{rule_on, PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING, PENDING_EPOCH_HERO_OWN_BASE};
+use crate::state::{RegimentPose, State};
 use std::borrow::Cow;
 use crate::terrain::{obb_edges_m, obb_holds_m, Obb};
 
@@ -61,17 +61,23 @@ pub struct Block {
     pub half_extents: [f64; 2],
 }
 
+/// Our slack (metres) for the last digits of a comparison; no measure reads it.
+const ROUNDING_M: f64 = 1e-9;
+
 /// The AoF: Regiments game system key (`Profile::game_system`).
 pub(crate) const REGIMENTS: &str = "aofr";
+
+/// The pose of `u`'s tray, `None` where `block` is `None`.
+fn tray(state: &State, u: usize) -> Option<RegimentPose> {
+    let pose = state.regiment.get(u).copied().flatten()?;
+    (state.positions.get(u).is_some_and(|p| !p.is_empty()) && pose.frontage != 0 && state.profile(u).game_system == REGIMENTS).then_some(pose)
+}
 
 /// Unit `u`'s block, the only way a rule reaches block logic: `Some` for an AoF: Regiments unit with a pose and a model
 /// on the table, `None` for every other unit (AoF: Regiments Advanced Rules v3.6.1, Unit Facing and Formation, pp.5-6).
 pub fn block(state: &State, u: usize) -> Option<Block> {
-    let pose = state.regiment.get(u).copied().flatten()?;
-    let alive = state.positions.get(u).map_or(0, Vec::len);
-    if alive == 0 || pose.frontage == 0 || state.profile(u).game_system != REGIMENTS {
-        return None;
-    }
+    let pose = tray(state, u)?;
+    let alive = state.positions[u].len();
     let files = usize::from(pose.frontage);
     let start_files = files.min(usize::from(pose.start_models).max(1));
     // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
@@ -529,22 +535,24 @@ pub fn footprint(b: &Block) -> Obb {
 
 /// Every model base of block unit `u` at its real position, turned with the tray: distances and collisions read the real
 /// bases, so a short last row's empty slots are not part of the unit.
-fn model_bases(state: &State, u: usize, b: &Block) -> Vec<Obb> {
+fn model_bases(state: &State, u: usize, yaw: f64) -> Vec<Obb> {
     let (w, d) = base_m(state, u);
     state.positions[u].iter()
-        .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw: b.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() })
+        .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() })
         .collect()
 }
 
-/// A unit's models as the rules measure them: the real square bases of a block, else round bases.
+/// A unit's models as the rules measure them: the real square bases of a block and of a Hero in one, else round bases.
 pub(crate) enum Shapes {
     Bases(Vec<Obb>),
     Discs(Vec<([f64; 2], f64)>),
 }
 
 pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
-    match block(state, u) {
-        Some(b) => Shapes::Bases(model_bases(state, u, &b)),
+    // a Hero in a block has no tray of his own: his base is turned with the block's
+    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(state.command_epoch, PENDING_EPOCH_HERO_OWN_BASE));
+    match tray(state, u).or_else(|| tray(state, host()?)) {
+        Some(t) => Shapes::Bases(model_bases(state, u, t.facing_rad)),
         None => {
             let r = |i: usize| state.radii.get(u).and_then(|r| r.get(i).or(r.first())).copied().unwrap_or(state.profile(u).base_radius);
             Shapes::Discs(state.positions[u].iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
@@ -553,11 +561,11 @@ pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
 }
 
 /// The closest-point gap in inches between units `u` and `v`, from the closest model in each (AoF: Regiments Advanced
-/// Rules v3.6.1, Measuring Distances). `None` when neither is a regiment block: loose units keep their disc measure.
+/// Rules v3.6.1, Measuring Distances). `None` when neither stands in a regiment block: loose units keep their disc measure.
 pub fn gap_in(state: &State, u: usize, v: usize) -> Option<f64> {
     let m = match (shapes(state, u), shapes(state, v)) {
         (Shapes::Discs(_), Shapes::Discs(_)) => return None,
-        (Shapes::Bases(a), Shapes::Bases(b)) => a.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y))).fold(f64::INFINITY, f64::min),
+        (Shapes::Bases(a), Shapes::Bases(b)) => least_gap_m(&a, &b),
         (Shapes::Bases(a), Shapes::Discs(d)) | (Shapes::Discs(d), Shapes::Bases(a)) =>
             a.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r))).fold(f64::INFINITY, f64::min),
     };
@@ -579,18 +587,38 @@ pub fn overlaps(state: &State, u: usize, v: usize, tol_m: f64) -> Option<bool> {
 /// The closest-point gap (metres) from the rectangles `rects` to unit `v`'s models: its block bases, else its round
 /// bases. Infinite for a unit with no model on the table.
 pub(crate) fn rects_gap_m(rects: &[Obb], state: &State, v: usize) -> f64 {
-    let min = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::INFINITY, f64::min);
     match shapes(state, v) {
-        Shapes::Bases(b) => min(&mut rects.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y)))),
-        Shapes::Discs(d) => min(&mut rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r)))),
+        Shapes::Bases(b) => least_gap_m(rects, &b),
+        Shapes::Discs(d) => rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r))).fold(f64::INFINITY, f64::min),
     }
+}
+
+/// The least `obb_gap_m` of a pair; one whose circles stand further apart than the least so far is not measured.
+fn least_gap_m(a: &[Obb], b: &[Obb]) -> f64 {
+    a.iter().flat_map(|x| b.iter().map(move |y| (x, y)))
+        .fold(f64::INFINITY, |least, (x, y)| if circles_apart_m(x, y) < least + ROUNDING_M { least.min(obb_gap_m(x, y)) } else { least })
+}
+
+/// The gap (metres) between the circles round two rectangles: the rectangles are never nearer. Negative where the circles overlap.
+fn circles_apart_m(a: &Obb, b: &Obb) -> f64 {
+    let long = |v: [f64; 2]| (v[0] * v[0] + v[1] * v[1]).sqrt();
+    long([b.c[0] - a.c[0], b.c[1] - a.c[1]]) - long(a.he) - long(b.he)
 }
 
 /// Whether one of `rects` overlaps a model of unit `v` by more than `tol_m` metres (touching is no overlap).
 pub(crate) fn rects_hit(rects: &[Obb], state: &State, v: usize, tol_m: f64) -> bool {
     match shapes(state, v) {
-        Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| obbs_overlap(x, y, tol_m))),
+        Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| circles_apart_m(x, y) < ROUNDING_M && obbs_overlap(x, y, tol_m))),
         Shapes::Discs(d) => rects.iter().any(|x| d.iter().any(|&(c, r)| obb_disc_gap_m(x, c, 0.0) < r - tol_m)),
+    }
+}
+
+/// How deep (metres) `rects` stand in unit `v`'s models at the worst place: the measure of `rects_hit`, negative when clear.
+pub(crate) fn rects_depth_m(rects: &[Obb], state: &State, v: usize) -> f64 {
+    let max = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::NEG_INFINITY, f64::max);
+    match shapes(state, v) {
+        Shapes::Bases(b) => max(&mut rects.iter().flat_map(|x| b.iter().map(move |y| penetration_m(x, y)))),
+        Shapes::Discs(d) => max(&mut rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| r - obb_disc_gap_m(x, c, 0.0)))),
     }
 }
 
@@ -645,7 +673,7 @@ pub(crate) fn rects_ahead_m(rects: &[Obb], models: &Shapes) -> f64 {
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.
 pub fn inside_rect(state: &State, u: usize, zone: &Obb) -> Option<bool> {
     let b = block(state, u)?;
-    Some(model_bases(state, u, &b).iter().all(|x| obb_inside(x, zone)))
+    Some(model_bases(state, u, b.facing_rad).iter().all(|x| obb_inside(x, zone)))
 }
 
 /// The distance (metres) from `p` to the segment `a`-`b`.

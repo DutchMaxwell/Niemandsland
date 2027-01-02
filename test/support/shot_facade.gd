@@ -37,3 +37,8 @@ static func auto_point(main: Node, unit: GameUnit, verb: int, goal: Vector3) -> 
 ## Whether the player is asked to pick something on the table.
 static func picking(main: Node) -> bool:
 	return not main._solo_target_mode.is_empty()
+
+
+## The refusal text of a shot verdict: the core's rows worded for the player.
+static func target_refusal(main: Node, attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
+	return main._solo_target_refusal(attacker, target, v)
