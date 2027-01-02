@@ -21,7 +21,7 @@ func after_test() -> void:
 		_table.teardown()
 
 
-func _start(gap: float, seat := "H", system := "gf", count := 1, rules := [], pitch := 1.8) -> void:
+func _start(gap: float, seat := "H", system := "gf", count := 1, rules := [], pitch := 1.8, z_center := 0.0) -> void:
 	_table = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_table.main.object_manager._network_manager = _table.net
@@ -31,8 +31,8 @@ func _start(gap: float, seat := "H", system := "gf", count := 1, rules := [], pi
 		_unit.unit_properties["faction_folder"] = "custodian_brothers"
 	for i in count:
 		(_unit.models[i] as ModelInstance).node.global_position.z = (
-			(i - (count - 1) * 0.5) * pitch * INCH
-		)
+			(i - (count - 1) * 0.5) * pitch + z_center
+		) * INCH
 	_foe = _table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
 	assert_bool(await _table.start(_unit)).is_true()
 
@@ -120,23 +120,32 @@ func test_snap_past_the_limit_with_a_miniature_tries_a_shorter_walk() -> void:
 	assert_float(_cost_in(0)).override_failure_message("cost: %s" % [_cost_in(0)]).is_equal_approx(5.74, 0.02)
 	assert_int(_placements().size()).is_equal(1)
 	_check_placement()
+	assert_str(_table.main.distance_label.text).override_failure_message("label: %s" % [_table.main.distance_label.text]).is_equal("5.7\"")
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
 
 
 func test_snap_past_the_limit_with_a_second_miniature_beside_it_tries_a_shorter_walk() -> void:
-	await _start(6.25, "S", "gff", 2)
-	for i in _unit.models.size():
-		(_unit.models[i] as ModelInstance).node.global_position.z = i * 1.8 * INCH
+	await _start(6.25, "S", "gff", 2, [], 1.8, 0.9)
 	_miniatures()
 	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_int(_placements().size()).is_equal(1)
 	var row: Dictionary = _placements()[0]
 	for i in _unit.models.size():
-		var at: float = (_unit.models[i] as ModelInstance).node.global_position.x / INCH
-		assert_float(at).is_between(START + 5.735, START + 5.751)
+		var at: Vector3 = (_unit.models[i] as ModelInstance).node.global_position
+		var at_x: float = at.x / INCH
+		var at_z: float = at.z / INCH
+		assert_float(at_x).override_failure_message("model %d final x: %s" % [i, at_x]).is_between(START + 5.735, START + 5.751)
+		assert_float(at_z).override_failure_message("model %d final z: %s" % [i, at_z]).is_equal_approx(i * 1.8, 0.001)
 		assert_float(_cost_in(i)).override_failure_message("model %d cost: %s" % [i, _cost_in(i)]).is_equal_approx(5.74, 0.02)
-		assert_float((row["trails"][i] as PackedVector2Array)[-1].x / INCH).is_equal_approx(at, 0.001)
+		var trail: PackedVector2Array = row["trails"][i]
+		var want := [Vector2(START, i * 1.8), Vector2(at_x, at_z)]
+		assert_int(trail.size()).override_failure_message("model %d trail: %s" % [i, trail]).is_equal(want.size())
+		for j in want.size():
+			var got := Vector2(trail[j].x / INCH, trail[j].y / INCH)
+			assert_float(got.x).override_failure_message("model %d point %d x: %s (trail %s)" % [i, j, got, trail]).is_equal_approx((want[j] as Vector2).x, 0.001)
+			assert_float(got.y).override_failure_message("model %d point %d z: %s (trail %s)" % [i, j, got, trail]).is_equal_approx((want[j] as Vector2).y, 0.001)
+	assert_str(_table.main.distance_label.text).override_failure_message("label: %s" % [_table.main.distance_label.text]).is_equal("5.7\"")
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
 
