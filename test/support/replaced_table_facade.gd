@@ -14,6 +14,14 @@ static func open_clear_question(main: Node) -> void:
 	main._on_clear_all()
 
 
+## The open Clear Table question, or null when none stands.
+static func clear_question(main: Node) -> PromptCard:
+	var card: Variant = main._action_confirm_card
+	if card is PromptCard and is_instance_valid(card) and not card.is_queued_for_deletion():
+		return card as PromptCard
+	return null
+
+
 ## The HUD menu's Sort Table is pressed: the question opens.
 static func open_sort_question(main: Node) -> void:
 	main._on_sort_table()
@@ -22,6 +30,11 @@ static func open_sort_question(main: Node) -> void:
 ## The HUD menu's Sort Table, confirmed.
 static func sort_table(main: Node) -> void:
 	main._do_sort_table()
+
+
+## The throws the dice window lists.
+static func dice_log_lines(main: Node) -> int:
+	return main._dice_log_vbox.get_children().filter(func(line: Node) -> bool: return not line.is_queued_for_deletion()).size()
 
 
 static func match_is_over(main: Node) -> bool:
@@ -136,9 +149,11 @@ static func remote_clear_on(main: Node, count := -1, net: Node = null) -> void:
 
 
 ## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
-## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from.
-static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM) -> void:
+## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from. `roll_off` = its finished roll-off.
+static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM, roll_off := {}) -> void:
 	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
+	if not roll_off.is_empty():
+		state["roll_off"] = roll_off
 	if replaced:
 		state["table_replaced"] = true
 	if count >= 0:
@@ -293,3 +308,42 @@ static func load_while_computer_plays(main: Node, path: String) -> void:
 ## Whether a load has begun waiting for the computer to finish its turn.
 static func leaving(main: Node) -> bool:
 	return main._solo_leaving
+
+
+## Show the deployment/action strip the way the game does; it is a plain CanvasLayer created on first use.
+static func show_strip(main: Node, text := "Ambush — round 2: place a reserve unit") -> void:
+	main._solo_deploy_ui_show(text, "Place", Callable())
+
+
+## Hide the deployment/action strip without freeing its layer.
+static func hide_strip(main: Node) -> void:
+	main._solo_deploy_ui_hide()
+
+
+static func strip_visible(main: Node) -> bool:
+	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## A plain toast line in the status lane (harmless while the photo view is on).
+static func toast(main: Node, text: String) -> void:
+	main._show_toast(text)
+
+
+## The real End Battle question and its Yes, Exit answer.
+static func end_battle(main: Node) -> void:
+	main._on_end_battle_pressed()
+
+
+static func answer_end_battle(main: Node) -> bool:
+	for card: Node in main.get_children():
+		if card is PromptCard and card.title == "End Battle":
+			for button: Button in card.find_children("*", "Button", true, false):
+				if button.text == "Yes, Exit":
+					button.pressed.emit()
+					return true
+	return false
+
+
+## End Battle confirmed: the table starts its wait for the deferred scene change.
+static func end_battle_confirmed(main: Node) -> void:
+	main._on_end_battle_confirmed()

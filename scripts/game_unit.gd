@@ -45,6 +45,7 @@ const ROUND_MARKS: PackedStringArray = [
 	"retreating_strike_round",      # The round this unit spent Retreating Strike (int)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"fired_round",                  # the round in which this member of a joined unit fired (int): his own step after a shot
+	"coordinate_bearer",            # the unit_id of the unit that handed on: its undo takes the mark back, after a load or a rejoin too
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"morale_owed",                  # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "versatile_pick", "versatile_pick_round",
@@ -55,8 +56,17 @@ const ROUND_MARKS: PackedStringArray = [
 	"dangerous_morale_taken",       # M16: the round the activation's final Dangerous-wound morale was taken (int)
 	"reinforcement_due_round",      # the round a sacrificed unit's copy is due (int; null = kept)
 ]
-## Those that stay on the table that wrote them: a stamp of the round, and what a landing leaves for its activation.
-const OWN_ROUND_MARKS: PackedStringArray = ["utility_buff_round", "teleport_used_this_activation", "teleport_activation", "teleport_to"]
+## What Sort Table leaves on a unit: its army list, and what its player chose in the deployment, for nobody asks for that again. Every other mark
+## belongs to the battle and goes (`reset_to_import_state`), also one that is new and that nobody has listed.
+const KEPT_BY_A_SORT: PackedStringArray = [
+	"name", "custom_name", "display_suffix", "lesson_tag", "size", "quality", "defense", "cost", "special_rules", "rule_descriptions", "item_grants",
+	"mount_name", "game_system", "faction_folder", "regiment_mode", "frontage", "player_id", "attached_heroes", "attached_to",
+	"base_size_round", "base_size_square", "base_is_oval", "base_is_square", "base_width_mm", "base_depth_mm", "base_from_tough", "base_stock_tough",
+	"origin", "origin_round", "recycled",   # a unit that a rule has made
+	"command_picks", "aura_picks", "aura_picks_fixed", "aura_granted",
+	"ambush_reserve", "waits_off_table", "mission_reserve", "vanguard_from",
+]
+const SPELL_GRANT := " (spell)"   # behind a rule that a spell lends the unit, among its `special_rules`
 
 # ===== Activation State =====
 
@@ -383,6 +393,24 @@ func reset_activation() -> void:
 	unit_properties.erase("activated_via_coordinate")
 
 
+## Whether a rule put this unit on the table during the battle (Reinforcement, Split, Spawn, the copy of a mission): it stands in no army list.
+func made_by_a_rule() -> bool:
+	return str(unit_properties.get("origin", "")) != ""
+
+
+## Whether a mark of the round (`ROUND_MARKS`) that was written or wiped in round `told_in` counts here: not after a later round has written or
+## wiped it. Asked at every table where the mark goes out or comes in, so the unit knows the round of each; a Sort Table forgets them with the rest.
+func takes_mark(key: String, told_in: int) -> bool:
+	if told_in < 0 or not ROUND_MARKS.has(key):
+		return true
+	var since: Dictionary = get_meta("marks_since", {})
+	if told_in < since.get(key, told_in):
+		return false
+	since[key] = told_in
+	set_meta("marks_since", since)
+	return true
+
+
 ## Resets unit status, wounds, markers and model visibility to import state.
 ## Used by Sort Table. Note: model positions/rotations are NOT changed here -
 ## the caller animates models back to their import positions (see
@@ -393,8 +421,15 @@ func reset_to_import_state() -> void:
 	is_fatigued = false
 	is_shaken = false
 	activation_round = 0
-	for mark: String in ROUND_MARKS + OWN_ROUND_MARKS:
-		unit_properties.erase(mark)
+	if unit_properties.get("ambush_redeploy_used", false):
+		unit_properties.erase("ambush_reserve")   # the rule took it off the table in the battle, its player did not in the deployment
+		unit_properties.erase("waits_off_table")
+	for mark: String in unit_properties.keys():
+		if not KEPT_BY_A_SORT.has(mark):
+			unit_properties.erase(mark)
+	for mark: StringName in get_meta_list():
+		remove_meta(mark)   # what the battle wrote on the object itself; no save keeps it either
+	unit_properties["special_rules"] = get_special_rules().filter(func(rule: Variant) -> bool: return not str(rule).ends_with(SPELL_GRANT))
 
 	# Reset each model
 	for model in models:

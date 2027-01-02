@@ -151,9 +151,10 @@ func _drag_unit(unit: GameUnit, points_in: Array) -> void:
 			om._selected_objects.size(), om._movable_selection().size(),
 			int(_main.opr_army_manager.game_phase)]) \
 		.is_true()
-	assert_float(om._strict_cap_meters) \
-		.override_failure_message("fixture: no strict cap governs the lesson drag (phase=%d)" % int(_main.opr_army_manager.game_phase)) \
-		.is_greater(0.0)
+	# `_path_cap` only marks the lesson drag as path-tracked before its first update; tracking can still leave the answer empty.
+	assert_bool(om._path_cap) \
+		.override_failure_message("fixture: the lesson drag is not path-tracked (phase=%d)" % int(_main.opr_army_manager.game_phase)) \
+		.is_true()
 	for p in points_in:
 		var off: Vector2 = p
 		om._update_drag(_screen(centre.x + off.x * INCH, centre.z + off.y * INCH))

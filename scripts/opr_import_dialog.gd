@@ -195,7 +195,7 @@ func _setup_ui() -> void:
 	well.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(well)
 	army_preview = ScrollContainer.new()
-	army_preview.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	HouseStyle.scroll_down(army_preview)
 	# Small minimum so a long army list never pushes the buttons off: the rows fill the well and scroll.
 	army_preview.custom_minimum_size = Vector2(0, 180)
 	army_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -598,7 +598,7 @@ func _on_import() -> void:
 
 	var player_id = player_option.get_selected_id()
 	if army_manager != null and ArmyReplaceConfirm.occupied(army_manager.armies, player_id) \
-			and not await ArmyReplaceConfirm.ask(army_manager.armies, player_id):
+			and not await ArmyReplaceConfirm.ask(army_manager.armies, player_id, self):
 		return   # Keep: the window stays open with its list, another seat can be picked
 	# A Replace prompt authorizes only the preview and seat that opened it.
 	_link_changed(share_link_input.text)

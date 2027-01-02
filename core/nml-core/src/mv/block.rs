@@ -102,6 +102,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
 /// charger alone could not close up (`charge_end`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChargeHit {
+    /// The charged unit.
+    pub unit: usize,
     pub side: Arc,
     pub target: Option<Pose>,
     /// Where the target stands between the two legs of its own closing (`target` set).
@@ -140,7 +142,7 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     ask: impl FnOnce(&Ground, &str, bool) -> Result<ChargeEnd, String>) -> Option<Result<Landing, String>> {
     let b = regiment::block(state, si)?;
     Some(with_charge_ground(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| ask(&ground, name, holds)).map(|end| {
-        let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
+        let hit = end.side.map(|side| ChargeHit { unit: ci, side, target: end.target, via: end.via });
         let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
         if end.held {
             landing.notes.lines.push(("immobile", format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name)));

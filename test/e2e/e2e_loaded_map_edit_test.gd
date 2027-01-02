@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Real: the main scene, the save file, the editor's buttons and mouse, the 3D overlay that shows the map.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
 const BOARD := "res://assets/tutorial/tutorial_board.nml"   # 107 cells, 32 walls, 80 trees, containers, mines and signs
 const PLAIN := "user://test_loaded_map_plain.nml"
 const MAP_FILE := "user://test_loaded_map.json"
@@ -303,6 +304,61 @@ func test_a_container_goes_with_its_second_cell() -> void:
 	assert_int(_objects("container").size()).is_equal(3)
 
 
+## After save and reload, a visible piece object equal to the loaded
+## container it replaced must not be taken for it; painting under the piece keeps its box.
+func test_a_piece_object_equal_to_a_loaded_container_survives_a_stroke() -> void:
+	await _load(BOARD)
+	await _open()
+	_ed.point_symmetry_enabled = false
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "blocker_6x3"
+	await _click(Vector2i(11, 15))
+	_press("Close")
+	assert_int(_main.save_manager.save_game(PLAIN)).is_equal(OK)
+	await _load(BOARD)
+	await _load(PLAIN)
+	await _open()
+	var before := _map()
+	assert_int(_objects_at(Vector2i(11, 15)).size()).override_failure_message(
+		"the blocker's own container is gone after the load").is_equal(1)
+	await _paint("Ruins", Vector2i(12, 15))
+	assert_str(_map()).override_failure_message(
+		"painting under the piece took its container").is_equal(before)
+
+
+## A loaded container stands on its anchor and its second cell. A piece covering the
+## second cell takes it at once; a stroke elsewhere leaves it gone; Undo restores each step.
+func test_a_piece_on_a_loaded_containers_second_cell_takes_it() -> void:
+	await _load(BOARD)
+	await _open()
+	_ed.point_symmetry_enabled = false
+	var container: Dictionary = _objects("container").filter(func(o: Dictionary) -> bool:
+		return o.cell == Vector2i(11, 15))[0]
+	assert_int(_objects("container").size()).is_equal(4)
+	var before := _map()
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "wald_9x9"
+	await _click(Vector2i(12, 15))
+	assert_bool(_ed.placed_objects.has(container)).override_failure_message(
+		"the loaded container stayed under the forest's second cell").is_false()
+	assert_int(_objects("container").size()).is_equal(3)
+	var after_piece := _map()
+	var objects_after_piece: Array = _objects().map(func(o: Dictionary) -> String: return str(o))
+	objects_after_piece.sort()
+	await _paint("Ruins", Vector2i(20, 16))
+	var objects_now: Array = _objects().map(func(o: Dictionary) -> String: return str(o))
+	objects_now.sort()
+	assert_array(objects_now).override_failure_message(
+		"a stroke on another empty cell changed the loaded objects").is_equal(objects_after_piece)
+	assert_bool(_ed.placed_objects.has(container)).is_false()
+	_press("↶ Undo")
+	assert_str(_map()).override_failure_message(
+		"Undo of the distant stroke did not restore the state before it").is_equal(after_piece)
+	_press("↶ Undo")
+	assert_str(_map()).override_failure_message(
+		"Undo of the forest did not restore the loaded map").is_equal(before)
+
+
 ## Painting the terrain that is already there changes nothing.
 func test_painting_the_same_terrain_keeps_its_trees() -> void:
 	await _load(BOARD)
@@ -310,6 +366,77 @@ func test_painting_the_same_terrain_keeps_its_trees() -> void:
 	var loaded := _map()
 	await _paint("Forest", _objects("tree")[0].cell)
 	assert_str(_map()).is_equal(loaded)
+
+
+## A battle saved before the winner rule: a ruin at (12,12) whose last cell column a forest covers,
+## with the eight flattened walls and trees it was saved with.
+func _old_overlap_table() -> Dictionary:
+	var pieces := [
+		{"id": 1, "prefab_key": "ruine_9x9", "origin": Vector2i(12, 12), "rotation": 0,
+			"flip": false, "seed": 1},
+		{"id": 2, "prefab_key": "wald_9x9", "origin": Vector2i(14, 12), "rotation": 0,
+			"flip": false, "seed": 2},
+	]
+	var old_walls: Array = []
+	for w: Dictionary in TerrainPrefabs.wall_segments_for("ruine_9x9", Vector2i(12, 12), 0, false):
+		old_walls.append({
+			"edge_cell_x": w["edge_cell"].x, "edge_cell_y": w["edge_cell"].y,
+			"edge_side": int(w["edge_side"]), "wall_key": str(w["wall_key"]),
+			"length_inches": float(w["length_inches"]), "sub_position": int(w["sub_position"]),
+			"role": str(w.get("role", "full")), "taper_dir": int(w.get("taper_dir", -1)),
+		})
+	var tree_rng := RandomNumberGenerator.new()
+	tree_rng.seed = 2
+	var old_objects: Array = []
+	for o: Dictionary in TerrainPrefabs.decoration_for("wald_9x9", Vector2i(14, 12), tree_rng, 0, false):
+		var cell: Vector2i = o["cell"]
+		var offset: Vector2 = o["offset"]
+		old_objects.append({
+			"object_key": str(o["object_key"]), "cell_x": cell.x, "cell_y": cell.y,
+			"offset_x": offset.x, "offset_y": offset.y,
+			"object_type": str(o["object_type"]), "angle_deg": float(o.get("angle_deg", 0.0)),
+		})
+	return {
+		"size_feet": [6, 4],
+		"grid_rotation": 0.0,
+		"deployment_type": 0,
+		"grid_cells": {},
+		"wall_segments": old_walls,
+		"placed_objects": old_objects,
+		"map_model": MapPieceData.encode(pieces, {}, [], {}),
+	}
+
+
+## A battle saved before the winner rule keeps its eight flattened walls through a deployment-zone
+## change and Undo; closing the editor sends all eight to the guest.
+func test_undo_after_a_zone_change_sends_the_old_battles_eight_walls() -> void:
+	_main.save_manager._deserialize_map_layout(_old_overlap_table(), Vector2(6, 4))
+	await Boot.settle(get_tree())
+	await _open()
+	assert_int(_ed.wall_segments.size()).override_failure_message("the old save lost its eight walls at load").is_equal(8)
+	_ed._on_deployment_type_selected(1)
+	_press("↶ Undo")
+	assert_int(_ed.wall_segments.size()).override_failure_message("Undo after a zone change dropped the old battle's walls").is_equal(8)
+	var sent_updates: Array = []
+	_ed.layout_updated.connect(func(_cells: Dictionary, _size: Vector2, _rot: float, _walls: Array, _objects: Array) -> void:
+		sent_updates.append(true))
+	await _paint("Erase", _free_cell())
+	assert_int(_ed.wall_segments.size()).override_failure_message("erasing an empty cell dropped the old battle's walls").is_equal(8)
+	assert_int(_ed._redo_stack.size()).override_failure_message("erasing an empty cell discarded Redo").is_equal(1)
+	assert_bool((_ed._redo_btn as Button).disabled).override_failure_message("erasing an empty cell disabled Redo").is_false()
+	assert_int(sent_updates.size()).override_failure_message("erasing an empty cell sent an update").is_equal(0)
+	var net: Node = _main.network_manager
+	var room: Room = auto_free(Room.new())
+	room.army_manager = _main.opr_army_manager
+	room.is_host = true
+	_main.network_manager = room
+	_press("Close")
+	_main.network_manager = net
+	var maps := room.sent.filter(func(s: Array) -> bool:
+		return s[0] == "sync_table_settings" and s[1][0].has("terrain_layout"))
+	assert_int(maps.size()).is_equal(1)
+	assert_int((maps[0][1][0]["terrain_layout"]["wall_segments"] as Array).size()).override_failure_message(
+		"the guest was sent fewer than the old battle's eight walls").is_equal(8)
 
 
 ## A piece set on the loaded map brings its own trees; nothing else changes, and Undo takes only the piece.

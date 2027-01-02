@@ -1,4 +1,6 @@
 extends GdUnitTestSuite
+
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 ## The target of an attack leaves the table by another hand while the attacker's activation is open: it falls, its unit is deleted or it
 ## goes aboard a transport. Then it is neither shot nor charged from the core's older board, and the activation can still end.
 ## Real: main.tscn, Start, the attack doors, the wounds card, the frames of the other table.
@@ -135,7 +137,7 @@ func _sixes(ones := []) -> Array:
 			await get_tree().process_frame
 		if is_instance_valid(tray):
 			laying[0] = true
-			tray.show_faces(range(tray.dice_count).map(func(_i: int) -> int: return 1 if throws[0] in ones else 6))
+			RollLog.lay(_t.main, range(tray.dice_count).map(func(_i: int) -> int: return 1 if throws[0] in ones else 6))
 			laying[0] = false)
 	return throws
 

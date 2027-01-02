@@ -227,6 +227,34 @@ func test_joined_hero_becomes_activatable_once_its_host_is_wiped() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(hero)
 
 
+func test_a_lone_hero_keeps_the_marker_promised_before_the_squad_fell() -> void:
+	var host := _unit(2, [Vector3.ZERO])
+	var hero := _unit(2, [Vector3(-0.04, 0, 0)])
+	hero.unit_id = "hero"
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	var other := _unit(2, [Vector3(0.09, 0, 0)])
+	other.unit_id = "other"
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {host.unit_id: host, hero.unit_id: hero, other.unit_id: other}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	solo.difficulty_by_slot[2] = SoloDifficulty.for_grade("planner_v0_herofold")
+	var markers := [Vector3(0.18, 0, 0), Vector3(-0.22, 0, 0)]
+	solo.objectives_provider = func(): return markers
+	solo.prime_round_plan()
+	var promised := solo._nearest_uncontrolled_objective(Vector3.ZERO, host)
+	assert_vector(promised).is_equal(markers[0])
+	host.models[0].is_alive = false
+	# The other marker is now closer to the Hero, but another unit is already going there.
+	assert_vector(solo._nearest_uncontrolled_objective(solo.unit_centre(hero), hero)).is_equal(promised)
+	# Planning after the loss assigns the surviving Hero directly.
+	solo._round_plans.clear()
+	solo.prime_round_plan()
+	assert_vector(solo._nearest_uncontrolled_objective(solo.unit_centre(hero), hero)).is_equal(promised)
+	host.unit_properties.erase("attached_heroes")
+
+
 ## A Hero that is all that is left of its unit waits with it when the unit goes back to reserve (Ambush Re-Deployment).
 func test_a_lone_hero_does_not_act_while_its_unit_is_in_reserve() -> void:
 	var host := _unit(2, [Vector3(3, 0, 3)])
@@ -3179,7 +3207,7 @@ func test_teleport_only_scores_a_clear_landing_once() -> void:
 				reads.append(at)
 				return TerrainRules.TerrainType.FOREST
 			return TerrainRules.TerrainType.NONE
-		var decision := ctl.teleport_decision(mover, false)
+		var decision := ctl.teleport_decision(mover, AiDecision.Action.ADVANCE)
 		var clear: bool = obstacle in ["clear", "aircraft"]
 		assert_bool(decision.used).override_failure_message(obstacle).is_equal(clear)
 		assert_bool(decision.has("space")).is_equal(clear)

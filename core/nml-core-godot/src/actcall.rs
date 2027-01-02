@@ -789,7 +789,11 @@ pub fn drag_price_of(statics: &[UnitStatic], state: &State, unit: &str, terrain:
     d.set("used", a.used_in);
     d.set("band", a.band_in);
     d.set("limit", a.limit_in);
+    d.set("reason_limit_in", a.reason_limit_in);
     d.set("climb", a.climb_in);
+    d.set("prior_in", a.prior_in);
+    d.set("prior_climb_in", a.prior_climb_in);
+    d.set("invalid", a.invalid);
     d.set("dry", a.dry);
     d.set("why", a.why);
     d.set("reason", a.reason.as_str());
@@ -956,7 +960,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
 /// "weapon", "index", "attacks", "models", "why"}]}` in roll order, with a refused step's `"reason"`. `exact` is false
 /// when a roll before the volley starved (its weapons read filler faces) or the step was refused.
 pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> VarDictionary {
-    let (step, shots) = nml_core::activation::volley_shots(statics, state, unit, terrain, seams, t, enforce);
+    let (step, shots, refusal) = nml_core::activation::volley_shots_detail(statics, state, unit, terrain, seams, t, enforce);
     let mut out = VarDictionary::new();
     let kind = match &step {
         ActStep::NeedRoll { .. } => "need_roll",
@@ -976,6 +980,16 @@ pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
         "attacks" => s.attacks, "models" => s.models, "why" => s.why, "reach" => s.reach, "cut" => s.cut.as_str(),
         "hold_lost" => s.hold_lost,
     }.to_variant()).collect::<VarArray>());
+    if let Some(r) = refusal {
+        out.set("refusal", &vdict! {
+            "guns" => &r.guns.iter().map(|g| vdict! {
+                "target" => g.target.as_str(), "member" => g.member.as_str(), "weapon" => g.weapon.as_str(), "index" => g.index as i64,
+                "why" => g.why.as_str(), "range_in" => &g.range_in.map_or(Variant::nil(), |v| v.to_variant()),
+                "distance_in" => &g.distance_in.map_or(Variant::nil(), |v| v.to_variant()),
+                "shortfall_in" => &g.shortfall_in.map_or(Variant::nil(), |v| v.to_variant()), "cut" => g.cut.as_str(), "hold_lost" => g.hold_lost,
+            }.to_variant()).collect::<VarArray>(),
+        }.to_variant());
+    }
     out
 }
 

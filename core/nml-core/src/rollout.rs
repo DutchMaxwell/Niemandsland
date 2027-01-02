@@ -263,7 +263,8 @@ pub fn imagined_round_end(cur: &mut State) {
         .cloned()
         .unwrap_or_default();
     let flavour: Value = cur.vp_flavour.as_deref().cloned().unwrap_or(Value::Null);
-    vp_score_round(&owners, &mut vp, &flavour, &mut memo, &cur.markers_meta);
+    // Only tests call this helper; the playout's round end lives in arbitration.rs.
+    vp_score_round(&owners, &mut vp, &flavour, &mut memo, &cur.markers_meta, cur.round, cur.command_epoch);
     cur.vp = Some(Rc::new(json!([vp[0], vp[1]])));
     cur.vp_memo = Some(Rc::new(Value::Object(memo)));
 }
@@ -336,10 +337,14 @@ pub(crate) fn battleborn_recovery_roll(
     rng: &mut GodotRng,
     joined_once: bool,
 ) {
-    if joined_once && state.attached_to.get(i).copied().flatten().is_some() {
+    let us = &statics[state.roster.profile[i]];
+    // Once the squad falls its standing Hero is the unit, just as on the table.
+    if joined_once && state.attached_to.get(i).copied().flatten().is_some_and(|host| {
+        !rule_on(us.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_RECOVERY)
+            || crate::sim::rules_member(state, host, us.rules_epoch) != i
+    }) {
         return;
     }
-    let us = &statics[state.roster.profile[i]];
     let target = us.battleborn_recover_target;
     if target == 0 || !state.shaken[i] || state.alive[i] == 0 {
         return;
@@ -350,7 +355,8 @@ pub(crate) fn battleborn_recovery_roll(
     }
     crate::lent::spend(statics, state, i, crate::lent::Part::Recovery, false);
     if joined_once {
-        let heroes: Vec<usize> = state.attached.get(i).cloned().unwrap_or_default();
+        let host = state.attached_to.get(i).copied().flatten().unwrap_or(i);
+        let heroes: Vec<usize> = state.attached.get(host).cloned().unwrap_or_default();
         for h in heroes {
             state.shaken[h] = state.shaken[i];
         }
@@ -418,7 +424,7 @@ pub fn reinforcement_round_start(
         return;
     }
     reinforcement_arrivals(statics, terrain, seams.rules_epoch, cur);
-    reinforcement_withdrawals(statics, cur);
+    reinforcement_withdrawals(statics, seams.rules_epoch, cur);
 }
 
 /// The table in WORLD METRES, centred on the origin, or `None` when the header
@@ -548,6 +554,19 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
         }
         let round = st.round;
         deployment::arrive_unit(st, i, spot, round, &statics[pi], &footprint, rules_epoch);
+        // The copy reuses the carrier's slot but starts a unit of its own.
+        // Until it lands (including a failed return) the old links still belong to the carrier.
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_REINFORCEMENT_FALLEN_MEMBER) {
+            if let Some(host) = st.attached_to[i] {
+                Rc::make_mut(&mut st.attached)[host].retain(|&h| h != i);
+                Rc::make_mut(&mut st.attached_to)[i] = None;
+            }
+            if !st.attached[i].is_empty() {
+                for h in std::mem::take(&mut Rc::make_mut(&mut st.attached)[i]) {
+                    Rc::make_mut(&mut st.attached_to)[h] = None;
+                }
+            }
+        }
         crate::sim::settle_models(terrain, &mut st.positions[i], rules_epoch); // heightfield plan step 14: arrive_unit writes y 0
         crate::regiment::rest_on_models(st, i, rules_epoch);
         if whole {
@@ -568,15 +587,13 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
 /// fresh full-strength copy than as a marker, and the rule costs nothing.
 ///
 /// TWO DECLARED SIMPLIFICATIONS, never silent:
-///   * A carrier with a JOINED HERO does not withdraw here. The table detaches
-///     the hero and leaves him standing (main.gd:10225-10235); the core has no
-///     detach transition at all — `attached_to` is written by the loader and
-///     by nothing else — so inventing one is a seam of its own. Refusing is
-///     the conservative direction: the rule fires less often, never wrongly.
+///   * No Hero in the 3.6.1 books has Reinforcement. Another standing member
+///     therefore bars withdrawal. For a destroyed group we cannot tell who
+///     fell last, so the table counts every member. Before 275 any link bars it.
 ///   * The offer is not priced. The table takes it whenever the rule may fire,
 ///     and so does this; there is no "is the copy worth more here" heuristic
 ///     on either side to port.
-fn reinforcement_withdrawals(statics: &[UnitStatic], st: &mut State) {
+fn reinforcement_withdrawals(statics: &[UnitStatic], rules_epoch: u32, st: &mut State) {
     for i in 0..st.units() {
         if st.dormant[i] || st.reinforcement_used[i] {
             continue;
@@ -593,7 +610,14 @@ fn reinforcement_withdrawals(statics: &[UnitStatic], st: &mut State) {
             continue;
         }
         if !st.attached[i].is_empty() || st.attached_to[i].is_some() {
-            continue;
+            let host = st.attached_to[i].unwrap_or(i);
+            let mut members = std::iter::once(host).chain(st.attached[host].iter().copied());
+            if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_REINFORCEMENT_FALLEN_MEMBER)
+                || st.alive[i] == 0
+                || members.any(|j| j != i && st.alive[j] > 0)
+            {
+                continue;
+            }
         }
         // "is Shaken or fully destroyed" — the offer stands for as long as the
         // unit IS Shaken, not only in the round it became so (:5971).
@@ -935,6 +959,45 @@ mod tests {
             let mut rng = GodotRng::new(seed);
             rollout::battleborn_recovery_roll(&statics0, &mut st, 0, &mut rng, true);
             assert!(st.shaken[0], "no rule, no recovery");
+        }
+    }
+
+    #[test]
+    fn a_lone_hero_rolls_one_recovery_die_from_epoch_274() {
+        for epoch in [273, 274] {
+            for (host_alive, heroes) in [
+                (true, vec![1]), (false, vec![1]), (false, vec![1, 2]), (false, vec![2, 1]),
+            ] {
+                let count = heroes.len() + 1;
+                let mut links = vec![vec![]; count];
+                links[0] = heroes;
+                let mut unit = crate::mv::step::tests::units_state(
+                    vec![vec![[0.0; 3]]; count], vec![vec![0.015]; count], links,
+                );
+                unit.player.fill(1);
+                unit.shaken.fill(true);
+                let statics = vec![UnitStatic { rules_epoch: epoch, battleborn_recover_target: 4, ..Default::default() }; unit.profiles.list.len()];
+                for seed in 0..64 {
+                    let mut st = unit.clone();
+                    if !host_alive {
+                        st.alive[0] = 0;
+                        st.positions[0].clear();
+                        st.wounds[0].clear();
+                    }
+                    let mut rng = GodotRng::new(seed);
+                    for i in 0..st.units() {
+                        super::round_start_refresh(&statics, &mut st, i);
+                        super::battleborn_recovery_roll(&statics, &mut st, i, &mut rng, true);
+                    }
+                    let mut reference = GodotRng::new(seed);
+                    let recovers = (host_alive || epoch >= 274) && reference.randi_range(1, 6) >= 4;
+                    for hero in 1..count {
+                        assert_eq!(st.shaken[hero], !recovers, "epoch {epoch}, Hero {hero}");
+                    }
+                    assert_eq!(st.shaken[0], !host_alive || !recovers);
+                    assert_eq!(rng.state_i64(), reference.state_i64(), "epoch {epoch}, host alive {host_alive}");
+                }
+            }
         }
     }
 

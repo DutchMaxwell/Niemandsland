@@ -169,6 +169,149 @@ func test_zoom_death_and_reduce_motion_restore_original_visibility_and_transform
 	GraphicsSettings.reduce_motion = old_reduce
 
 
+## Headless attach skips rendering resources. Use the same node hierarchy and visibility
+## switch as an imported figure, with a box in place of each mesh.
+func _standing_figure(table: ObjectManager, index: int) -> BoneTextureIdle:
+	var piece := StaticBody3D.new()
+	piece.position.x = index * 0.01
+	table.add_child(piece)
+	piece.add_to_group("miniature")
+	var model := Node3D.new()
+	piece.add_child(model)
+	var original := MeshInstance3D.new()
+	original.mesh = BoxMesh.new()
+	model.add_child(original)
+	var idle := Idle.new()
+	idle.name = "BoneTextureIdle"
+	idle._static_meshes.append(original)
+	idle._original_visibility.append(true)
+	idle._visual = MeshInstance3D.new()
+	idle._visual.mesh = BoxMesh.new()
+	var material := ShaderMaterial.new()
+	material.shader = Idle.SHADER
+	idle._visual.set_surface_override_material(0, material)
+	idle.add_child(idle._visual)
+	model.add_child(idle)
+	return idle
+
+
+func _check_standing(figures: Array[BoneTextureIdle], first: int, count: int) -> void:
+	await get_tree().create_timer(0.65).timeout
+	var moving := []
+	for i in figures.size():
+		var idle := figures[i]
+		if idle._visual.is_visible_in_tree():
+			moving.append(i)
+		assert_bool(idle._static_meshes[0].visible).is_not_equal(idle._visual.visible)
+	assert_array(moving).is_equal(range(first, first + count))
+
+
+func test_only_nearest_standing_figures_move() -> void:
+	var preset := GraphicsSettings.current_preset
+	var enabled := GraphicsSettings.idle_motion
+	var reduced := GraphicsSettings.reduce_motion
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.MEDIUM
+	GraphicsSettings.idle_motion = true
+	GraphicsSettings.reduce_motion = false
+	var table: ObjectManager = auto_free(ObjectManager.new())
+	add_child(table)
+	var camera := Camera3D.new()
+	camera.position.z = 0.2
+	table.add_child(camera)
+	camera.make_current()
+	var figures: Array[BoneTextureIdle] = []
+	for i in 65:
+		figures.append(_standing_figure(table, i))
+	await _check_standing(figures, 0, 13)
+	# Only rank 65 crosses the range limit. The same 13 figures must keep moving.
+	for sample in 20:
+		camera.position.z = 0.560 if sample % 2 == 0 else 0.558
+		figures[0]._choose()
+		var moving := []
+		for i in figures.size():
+			if figures[i]._selected:
+				moving.append(i)
+		assert_array(moving).is_equal(range(13))
+	camera.position.z = 0.2
+	# Holding one still and sliding another leaves 63 candidates, so only 12 qualify.
+	var held := figures[0].get_parent().get_parent() as Node3D
+	var gliding := figures[1].get_parent().get_parent() as Node3D
+	table._drag_start_positions[held] = held.global_position
+	table._is_dragging = true
+	table._glide_home(gliding, Vector3(0.015, 0, 0), Vector3.ZERO, 2.0)
+	await _check_standing(figures, 2, 12)
+	table._is_dragging = false
+	table._drag_start_positions.clear()
+	table.end_glides()
+	# Both return to the front. Rank 14 can keep moving after the return.
+	await _check_standing(figures, 0, 14)
+	camera.position.z = 2.0
+	await _check_standing(figures, 0, 0)
+	camera.position.z = 0.2
+	for size in [60, 15, 10, 0]:
+		while figures.size() > size:
+			figures.pop_back().get_parent().get_parent().queue_free()
+		await _check_standing(figures, 0, mini(size, 12))
+		if size == 60:
+			camera.position.x = 0.6
+			await _check_standing(figures, 48, 12)
+			camera.position.x = 0.0
+		if size == 15:
+			_check_border(figures, camera)
+		if size == 10:
+			# Remove the coordinator, then make the successor sample a zoom.
+			figures.pop_front().get_parent().get_parent().free()
+			camera.position.z = 2.0
+			await _check_standing(figures, 0, 0)
+			camera.position.z = 0.2
+			await _check_standing(figures, 0, 9)
+	GraphicsSettings.current_preset = preset
+	GraphicsSettings.idle_motion = enabled
+	GraphicsSettings.reduce_motion = reduced
+
+
+func _check_border(figures: Array[BoneTextureIdle], camera: Camera3D) -> void:
+	var first := figures[0]
+	var challenger := figures[12]
+	var last := figures[14]
+	# At the midpoint the challenger starts once and both remain selected.
+	for x in [0.061, 0.059, 0.061, 0.066]:
+		camera.position.x = x
+		first._choose()
+		assert_bool(first._selected).is_true()
+		assert_bool(challenger._selected).is_true()
+		assert_bool(last._visual.visible).is_false()
+	# The first figure stays through rank 14, then stops at rank 15.
+	camera.position.x = 0.071
+	first._choose()
+	assert_bool(first._selected).is_false()
+	assert_bool(last._selected).is_false()
+	camera.position.x = 0.081
+	first._choose()
+	assert_bool(last._selected).is_true()
+	last._process(0.125)
+	assert_float(last._weight).is_equal_approx(0.5, 0.001)
+	camera.position.x = 0.0
+	first._choose()
+	last._process(0.0625)
+	assert_float(last._weight).is_equal_approx(0.25, 0.001)
+	assert_bool(last._visual.visible).is_true()
+	last._process(0.0625)
+	assert_bool(last._visual.visible).is_false()
+	assert_bool(last._static_meshes[0].visible).is_true()
+
+	# A turn outside the drag system still leaves the standing pool for this sample.
+	var body := first.get_parent().get_parent() as Node3D
+	body.rotate_y(0.1)
+	first._choose()
+	assert_bool(first._selected).is_false()
+	assert_bool(challenger._selected).is_true()
+	GraphicsSettings.reduce_motion = true
+	for figure in figures:
+		assert_bool(figure._visual.visible).is_false()
+	GraphicsSettings.reduce_motion = false
+
+
 # One joint in the rest pose. Both materials see exactly the same surface and light.
 func _idle_panel(source: StandardMaterial3D) -> ArrayMesh:
 	var quad := QuadMesh.new()

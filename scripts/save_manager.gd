@@ -538,13 +538,16 @@ func restore_state(state: Dictionary) -> Error:
 ## Load game state from file. The clear-and-rebuild runs under the restore lock like every other restore path, so
 ## the periodic autosave never snapshots a half-rebuilt table. _load_game releases the lock before load_completed;
 ## when it stops on a runtime error mid-restore this wrapper releases it instead, because a stranded lock would
-## keep every later restore (and the autosave) waiting for good.
+## keep every later restore (and the autosave) waiting for good. Here, in one place for every way a load ends, whoever
+## waits for the table is let in: after load_completed, whose handlers put back what this file brought.
 func load_game(path: String, prepare_models: Callable = Callable()) -> Error:
 	loads += 1
 	var held: Array = []   # the lock generation while _load_game holds it
 	var err: Error = await _load_game(path, held, prepare_models)
 	if not held.is_empty():
 		end_restore(held.pop_back())
+	_putting_back = false
+	_restore_unlocked.emit()
 	loads -= 1
 	if loads == 0:
 		load_ended.emit()
@@ -611,10 +614,10 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 		print("[SaveManager] migrated save from version %s to %s" % [result["migrated_from"], SAVE_VERSION])
 	# From the clear to the last rebuild step the load holds the restore lock: the autosave gate reads it, and a
 	# running restore (an army arriving from a peer) finishes before this load clears the table. A refused file
-	# returned above and never takes it. A connection drop may supersede the lock (reset_restore_lock); a host's
-	# own file load still finishes, because nobody else rebuilds a host's table, and end_restore then leaves the
-	# lock to whoever holds it now.
+	# returned above and never takes it. A lost link stops nothing of a file, so the load keeps its lock then, as an
+	# import does: the next file and the table for a returning guest wait until this one stands.
 	held.append(await begin_restore())
+	_finishing_army = held[0]
 	# Only player-initiated loads need downloads. Use the validated, migrated data once,
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
@@ -691,6 +694,7 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 
 	# Restore token/marker visualizations for all loaded game units
 	_restore_markers_after_load()
+	_putting_back = true
 	end_restore(held.pop_back())   # before load_completed: its handlers (the host's re-sync) may save or restore
 
 	print("Game loaded from: %s (%d objects, %d game units)" % [path, loaded_count, game_units_loaded])
@@ -793,7 +797,14 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 	# Apply to map_layout_editor (stores raw data in 1" / cell coordinates)
 	if map_layout_editor:
 		if not model.is_empty() and map_layout_editor.has_method("apply_map_model"):
-			map_layout_editor.apply_map_model(model, grid_rotation, table_size)
+			var derived := {}
+			# A battle saved before the winner rule keeps the flattened walls/objects it was saved with;
+			# the source model stays editable, and those saved walls and objects are kept as they were.
+			if table_data.has("wall_segments"):
+				derived["wall_segments"] = wall_segments
+			if table_data.has("placed_objects"):
+				derived["placed_objects"] = placed_objects
+			map_layout_editor.apply_map_model(model, grid_rotation, table_size, derived)
 		else:
 			map_layout_editor.apply_synced_layout(
 				grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
@@ -851,12 +862,12 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 	])
 
 
-## Deserialize all objects (async for TTS downloads)
-func _deserialize_objects(objects_data: Array, generation: int = -1, army_table: int = -1) -> int:
+## Deserialize all objects (async for TTS downloads). `wanted` is for an army or a unit that finishes over a broken line: it stops when this says no.
+func _deserialize_objects(objects_data: Array, generation: int = -1, wanted := Callable()) -> int:
 	if not object_manager:
 		return 0
 
-	if army_table >= 0:
+	if wanted.is_valid():
 		_finishing_army = generation
 	var loaded_count = 0
 	var since_yield := 0
@@ -867,9 +878,9 @@ func _deserialize_objects(objects_data: Array, generation: int = -1, army_table:
 		if not obj_data is Dictionary:
 			continue
 
-		if army_table >= 0 and army_table != army_manager.table_generation:
+		if wanted.is_valid() and not wanted.call():
 			break
-		var success = await _deserialize_object(obj_data, generation, army_table)
+		var success = await _deserialize_object(obj_data, generation, wanted)
 		if success:
 			loaded_count += 1
 
@@ -884,7 +895,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1, army_table:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int = -1) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1, wanted := Callable()) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -930,7 +941,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 					await get_tree().process_frame
 				if generation >= 0 and restore_superseded(generation):
 					return false   # overtaken in this very frame: the figure belongs to the table that is gone
-				if army_table >= 0 and army_table != army_manager.table_generation:
+				if wanted.is_valid() and not wanted.call():
 					return false
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
@@ -996,13 +1007,13 @@ func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int
 	return false
 
 
+var _models_missed := {}   # the addresses already warned about
+
+
 ## Spawn a TTS object from saved data
 func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	var mesh_url = data.get("tts_mesh_url", "")
 	var diffuse_url = data.get("tts_diffuse_url", "")
-
-	if mesh_url.is_empty():
-		return null
 
 	# Check if we have this in cache already
 	var dm = TTSDownloadManager.new()
@@ -1013,33 +1024,16 @@ func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	if not diffuse_url.is_empty():
 		texture_path = dm.find_cached_file(diffuse_url, false)
 
-	if mesh_path.is_empty():
-		# Need to download - queue it
-		dm.queue_download(mesh_url, true)
-		if not diffuse_url.is_empty():
-			dm.queue_download(diffuse_url, false)
-
-		# Wait for downloads
-		await dm.all_downloads_completed
-
-		mesh_path = dm.find_cached_file(mesh_url, true)
-		if not diffuse_url.is_empty():
-			texture_path = dm.find_cached_file(diffuse_url, false)
-
 	dm.queue_free()
 
-	if mesh_path.is_empty():
-		push_warning("Failed to get mesh for TTS object")
-		return null
-
-	# Load the model
-	var model = object_manager._load_obj_model(mesh_path, texture_path, true)
-	if not model:
-		return null
-
-	# Scale it (TTS units to meters)
-	var tts_scale = 0.0254
-	model.scale = Vector3(tts_scale, tts_scale, tts_scale)
+	# Load the model. Nothing fetches one that is not in the cache: then the bare base stands, so that every table and the next
+	# save hold the same piece.
+	var model: Node3D = null
+	if not mesh_path.is_empty():
+		model = object_manager._load_obj_model(mesh_path, texture_path, true)
+	if model == null and not _models_missed.has(mesh_url):
+		_models_missed[mesh_url] = true
+		push_warning("No model in the cache for '%s': its bare base stands" % mesh_url)
 
 	# Create wrapper
 	object_manager._object_counter += 1
@@ -1052,8 +1046,11 @@ func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	wrapper.add_to_group("tts_import")
 
 	# Position model on base
-	model.position.y = 0.003
-	wrapper.add_child(model)
+	if model != null:
+		var tts_scale = 0.0254   # TTS units to meters
+		model.scale = Vector3(tts_scale, tts_scale, tts_scale)
+		model.position.y = 0.003
+		wrapper.add_child(model)
 
 	# Add base
 	var base = object_manager._create_miniature_base()
@@ -1168,12 +1165,18 @@ var _loaded_game_units: Dictionary = {}  # unit_id -> GameUnit
 signal _restore_unlocked
 var _restore_in_flight: bool = false
 var _restore_generation: int = 0   # bumped by reset_restore_lock; an older holder is superseded
+var _putting_back := false   # the lock is free, but load_completed is still being heard: the next restore waits for its end
 
 enum Restore { TABLE, IMPORT, RECEIVE }
 var _restore_kind := Restore.TABLE
-# Local imports and fully downloaded armies keep placing models after a loss.
+# Local imports, fully downloaded armies and loaded files keep placing models after a loss.
 # Keep their lock so a returning guest sees the last model and markers.
 var _finishing_army := -1
+
+
+# For a receive that was given up while it waited: always superseded, so it builds nothing and frees nobody's lock. The number
+# it came with may still belong to a file or a list that goes on building.
+const NOT_HELD := -2
 
 
 func building_army() -> bool:
@@ -1181,13 +1184,13 @@ func building_army() -> bool:
 
 
 ## Acquire the restore lock — await until any in-flight restore finishes, then claim it.
-## Returns the lock GENERATION the caller now holds (see restore_superseded).
+## Returns the lock GENERATION the caller now holds (see restore_superseded), or NOT_HELD.
 func begin_restore(kind := Restore.TABLE) -> int:
 	var connection := _restore_generation
-	while _restore_in_flight:
+	while _restore_in_flight or _putting_back:
 		await _restore_unlocked
 		if kind == Restore.RECEIVE and connection != _restore_generation:
-			return connection   # a stale receive cannot claim the new connection
+			return NOT_HELD   # a stale receive cannot claim the new connection
 	_restore_kind = kind
 	if kind == Restore.IMPORT:
 		_finishing_army = _restore_generation
@@ -1197,7 +1200,7 @@ func begin_restore(kind := Restore.TABLE) -> int:
 ## Release the restore lock. Idempotent: safe to call on any exit path / more than once. A holder
 ## whose `generation` was superseded by a connection drop does NOT release — the re-sync holds it now.
 func end_restore(generation: int = -1) -> void:
-	if generation >= 0 and restore_superseded(generation):
+	if generation != -1 and restore_superseded(generation):
 		return
 	_finishing_army = -1
 	_restore_in_flight = false

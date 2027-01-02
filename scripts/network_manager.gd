@@ -348,10 +348,6 @@ func disconnect_game() -> void:
 	_my_assigned_slot = 0
 	table_number.leave_room()
 	_last_connection_status = -1
-	# A mid-game creation whose build was abandoned by the drop would otherwise keep its unit_id
-	# flagged forever and refuse the same unit after a re-sync (same reason save_manager has
-	# reset_restore_lock).
-	_units_created_in_flight.clear()
 	print("[Network] === DISCONNECTED ===")
 	if was_guest:
 		left_as_guest.emit()
@@ -977,7 +973,12 @@ func _hand_out_held() -> void:
 ## The sender of the message that runs now had not seen a Sort Table that this table has. The room has one order, so the sort comes after the
 ## message at the sender's table too, and takes `piece` home there: it is not moved past the sort here either.
 func _overtaken(piece: Node3D) -> bool:
-	return _command_sorts < table_number.sorts and UnitUtils.get_game_unit(piece) != null
+	return before_the_sort() and UnitUtils.get_game_unit(piece) != null
+
+
+## The message that runs now was written before a Sort Table that this table has seen.
+func before_the_sort() -> bool:
+	return _command_sorts < table_number.sorts
 
 
 func _deliver(from_peer: int, env: Dictionary) -> void:
@@ -1472,6 +1473,8 @@ func sync_move_trails(owner_slot: int, unit_id: String, unit_name: String,
 	var trails := get_node_or_null("/root/Main/MoveTrails")
 	if trails == null or not trails.has_method("commit_trail"):
 		return
+	if army_manager and round_num >= 0 and round_num < army_manager.current_round:
+		return   # walked in a round that is over here: the figure stands where it went, but its way counts no more and leaves no chalk
 	var i := 0
 	while i + 2 < batch.size():
 		var model_id := int(batch[i])
@@ -1613,6 +1616,8 @@ func move_objects_batch_networked(batch: Array, preview := false) -> void:
 				om.note_accepted_pose(obj_id, node, at, null, sender)
 			node.global_position = at
 		i += 4
+	if from_guest and not preview:
+		om.guest_moved.emit()
 
 
 ## Helper to broadcast the host's clear to all peers. `stays_empty`: Clear Table; before a load's table it is false.
@@ -1685,7 +1690,7 @@ func sync_round_advance(ai_took_last_activation: Variant = null) -> void:
 	if ai_took_last_activation != null:
 		remote_round_start_state["ai_took_last_activation"] = bool(ai_took_last_activation)
 	if army_manager:
-		army_manager.advance_round()
+		army_manager.advance_round(not before_the_sort())
 		remote_round_advanced.emit()
 
 
@@ -1762,8 +1767,8 @@ func sync_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 				if om != null and node.has_meta("network_id"):
 					om.note_accepted_pose(int(node.get_meta("network_id")), node, row[3], null, sender)
 				node.global_position = row[3]
-	sync_unit_property(unit_id, "reanimated_round", round_no)
-	sync_unit_property(unit_id, "activation_started_round", round_no)
+	for mark: String in REANIMATION_MARKS:
+		sync_unit_property(unit_id, mark, round_no, round_no)
 
 
 ## RPC: Sync model wounds
@@ -1847,6 +1852,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 		for child in regiment.tray.get_children():
 			if child is Node3D and child.has_meta(RegimentTray.MEMBER_META) and child.has_meta("network_id"):
 				om.note_accepted_pose(int(child.get_meta("network_id")), child, child.global_position, null, sender)
+		if sender > HOST_PEER_ID:
+			om.guest_moved.emit()
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -1927,13 +1934,19 @@ func sync_unit_marker_value(unit_id: String, marker_name: String, value: int) ->
 ## ObjectManager's DIRECT children (a regiment member lives under its tray and is unreachable there)
 ## and stamps the "deleted" meta, which is the delete/undo semantics for terrain and TTS props. A
 ## unit withdrawn into reserve is not deleted, and it is a unit, not a node.
+## Written before a sort: everybody is seen again, and since a guest sets nobody aside itself, whom it newly calls in reserve has left in the battle.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool) -> void:
+func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool, waits_off_table: bool = false) -> void:
 	if not army_manager:
 		return
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		remote_unit_visibility_updated.emit(game_unit, is_visible or _command_sorts < table_number.sorts, in_reserve)   # a sort shows everybody
+		var keep := in_reserve and (not before_the_sort() or SoloController.unit_in_reserve(game_unit))
+		if waits_off_table and keep and not before_the_sort():
+			game_unit.unit_properties["waits_off_table"] = true
+		else:
+			game_unit.unit_properties.erase("waits_off_table")
+		remote_unit_visibility_updated.emit(game_unit, is_visible or before_the_sort(), keep)
 
 
 ## Host: the player of `peer` says this unit has been deployed where it stands.
@@ -1946,12 +1959,16 @@ signal guest_deployed_unit(game_unit: GameUnit, peer: int)
 ## the spotter's to-hit seam), so there is nothing to refresh when one arrives — and the visible
 ## halves that DO need a refresh (the "Spotted" token) travel on the marker channel already.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_unit_property(unit_id: String, key: String, value: Variant) -> void:
-	if not army_manager or not is_syncable_unit_property(key) or _command_sorts < table_number.sorts and GameUnit.ROUND_MARKS.has(key):
+func sync_unit_property(unit_id: String, key: String, value: Variant, told_in := -1) -> void:
+	if not army_manager or not is_syncable_unit_property(key) or before_the_sort() and not GameUnit.KEPT_BY_A_SORT.has(key):
 		return   # the last: written before a Sort Table that this table has seen and that wiped it
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
-	if game_unit:
+	if game_unit and key == "start_landing" and _get_sender() > HOST_PEER_ID \
+			and not (_sender_owns(_get_sender(), game_unit) and (value == null or TeleportLanding.mark_fits(game_unit, value))):
+		push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
+		return   # before `takes_mark`: a refused one must not close the round for the right one
+	if game_unit and game_unit.takes_mark(key, told_in):
 		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
 		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
 			if is_host:
@@ -2107,6 +2124,7 @@ func broadcast_unit_activation(game_unit: GameUnit) -> void:
 
 func broadcast_reanimation(unit_id: String, round_no: int, restored: Array) -> void:
 	if is_multiplayer_active():
+		_told_in({unit_id: REANIMATION_MARKS})
 		_remote_call("sync_reanimation", [unit_id, round_no, restored], 0)
 
 
@@ -2201,8 +2219,10 @@ func broadcast_unit_visible(game_unit: GameUnit, is_visible: bool) -> void:
 		return
 	if not _validate_rpc_ready("broadcast_unit_visible"):
 		return
-	var in_reserve: bool = bool(game_unit.unit_properties.get("ambush_reserve", false))
-	_remote_call("sync_unit_visible", [game_unit.unit_id, is_visible, in_reserve], 0)
+	var args: Array = [game_unit.unit_id, is_visible, bool(game_unit.unit_properties.get("ambush_reserve", false))]
+	if bool(game_unit.unit_properties.get("waits_off_table", false)):
+		args.append(true)
+	_remote_call("sync_unit_visible", args, 0)
 
 
 ## NML-927 — broadcast a HIDDEN per-unit state delta: a unit_properties key that carries a NUMBER
@@ -2224,7 +2244,21 @@ func broadcast_unit_property(game_unit: GameUnit, key: String, value: Variant) -
 	if not is_syncable_unit_property(key):
 		push_warning("[Net] refusing to broadcast unlisted unit property '%s'" % key)
 		return
-	_remote_call("sync_unit_property", [game_unit.unit_id, key, value], 0)
+	_remote_call("sync_unit_property", [game_unit.unit_id, key, value, _told_in({game_unit.unit_id: [key]})], 0)
+
+
+const REANIMATION_MARKS := ["reanimated_round", "activation_started_round"]
+
+
+## The round of this table, for a message that carries `marks` (unit id -> their keys). They count from it on here too (`GameUnit.takes_mark`).
+func _told_in(marks: Dictionary) -> int:
+	if army_manager == null:
+		return -1
+	for unit_id: String in marks:
+		var unit := army_manager.get_game_unit_by_id(unit_id)
+		for key: String in marks[unit_id] if unit != null else []:
+			unit.takes_mark(key, army_manager.current_round)
+	return army_manager.current_round
 
 
 ## NML-929 — broadcast a unit's FULL list of active spell/buff modifier records (the F4/NML-006
@@ -2609,9 +2643,9 @@ func sync_table_settings(settings: Dictionary) -> void:
 
 ## Broadcast table settings to all peers. Any participant may push table changes
 ## (matches the plain-broadcast pattern used by every other object sync).
-func broadcast_table_settings(settings: Dictionary) -> void:
+func broadcast_table_settings(settings: Dictionary, target_peer: int = 0) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_table_settings", [settings], 0)
+		_remote_call("sync_table_settings", [settings], target_peer)
 
 
 # ===== Deployment Ready-Sync (host-authoritative game-phase gate) =====
@@ -3203,7 +3237,7 @@ const UNIT_CREATED_WIRE_VERSION: int = 1
 ## of a build; a duplicate delivery arriving inside that window would sail past a plain
 ## game_units.has() check and build the unit twice. This is the guard for that window; the
 ## game_units check covers everything after it.
-var _units_created_in_flight: Dictionary = {}   # Dictionary[String, bool]
+var _units_created_in_flight: Dictionary = {}   # unit id -> [the unit, whether it is still wanted], until its build has ended
 
 
 ## Are we the session host? A seam over multiplayer.is_server() so the band rule below can be
@@ -3331,20 +3365,37 @@ func sync_unit_created(payload: Dictionary) -> void:
 	var main := get_node_or_null("/root/Main")
 	if main == null or army_manager == null or main.save_manager == null:
 		return
-	_units_created_in_flight[unit_id] = true
-	await _build_created_unit(unit_dict, payload.get("objects", []), str(payload.get("origin", "")), main)
+	var unit := GameUnit.from_dict(unit_dict)
+	if before_the_sort():
+		main.log_made_units_gone([unit])   # who sorts names what the sort took, also when the word of it comes late
+		return
+	var build := [unit, true]
+	_units_created_in_flight[unit_id] = build
+	var wanted := func() -> bool: return build[1]   # asked again after every wait of the build
+	# Serialize against a concurrent army build / join state-sync — same mutex, same reason. Like an
+	# army it goes on after a connection drop and keeps the lock: the host's table is sent with the whole
+	# unit, and a guest builds the table that is sent anew when this one is through.
+	var restore_gen: int = await main.save_manager.begin_restore(main.save_manager.Restore.IMPORT)
+	if wanted.call():
+		await _build_created_unit(unit, unit_dict, payload.get("objects", []), str(payload.get("origin", "")), main, restore_gen, wanted)
+	main.save_manager.end_restore(restore_gen)
 	_units_created_in_flight.erase(unit_id)
 
 
-## The build itself, split out so the in-flight guard is released on every exit path.
-func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, main: Node) -> void:
+## The board loses what is being built here (a sort, a clear, another table): every such build stops at its next step. Returns the units this call
+## has ended. The first figure of a unit brings it into `game_units`.
+func call_off_builds() -> Array:
+	var ended: Array = _units_created_in_flight.values().filter(func(b: Array) -> bool: return b[1])
+	for build: Array in ended:
+		build[1] = false
+	return ended.map(func(b: Array) -> GameUnit: return b[0])
+
+
+## The build itself, split out so the in-flight guard and the lock are released on every exit path, after the unit was announced.
+func _build_created_unit(game_unit: GameUnit, unit_dict: Dictionary, objects: Array, origin: String, main: Node, restore_gen: int, wanted: Callable) -> void:
 	var sm = main.save_manager
 	var om = main.object_manager
 	var unit_id: String = str(unit_dict.get("unit_id", ""))
-
-	# Serialize against a concurrent army build / join state-sync — same mutex, same reason. The
-	# generation keeps a build superseded by a connection drop from freeing the re-sync's lock.
-	var restore_gen: int = await sm.begin_restore()
 
 	# Water-mark the BARE low counter (strip the slot band) before anything allocates, so an id we
 	# mint later can never land on one this payload already carries.
@@ -3372,10 +3423,6 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 		# object deserializer builds every model through create_model_from_properties, stamps the
 		# transmitted network_id and wires node <-> model <-> unit (restore_game_unit_state also
 		# registers the unit in army_manager.game_units).
-		var game_unit := GameUnit.from_dict(unit_dict)
-		if game_unit == null:
-			sm.end_restore(restore_gen)
-			return
 		# ADDITIVE on purpose: _deserialize_game_units() clears the staging dict, which would drop an
 		# army build that is queued behind us.
 		sm._loaded_game_units[unit_id] = {
@@ -3386,7 +3433,9 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 		# The models of a mid-game unit are usually already cached (a reinforcement is the same
 		# profile as its source), but a spawned creature may be a first sighting.
 		await _ensure_models_for_created_unit(unit_dict, objects)
-		await sm._deserialize_objects(objects)
+		await sm._deserialize_objects(objects, restore_gen, wanted)
+		if not wanted.call():   # Clear Table and Sort Table do not wait for it, and have taken away what stood of it
+			return
 		built = army_manager.get_game_unit_by_id(unit_id)
 		# A unit whose models all failed to build must not linger half-registered.
 		if built == null:
@@ -3404,7 +3453,6 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 				reg_data.get("picked", {})
 			)
 
-	sm.end_restore(restore_gen)
 	if built == null:
 		return
 	print("[Network] Built mid-game unit '%s' (%d models, origin='%s')" % [
@@ -3508,11 +3556,11 @@ func broadcast_unit_embark(unit_id: String, transport_id: String, embarked: bool
 		return
 	if not _validate_rpc_ready("broadcast_unit_embark"):
 		return
-	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit], 0)
+	_remote_call("sync_unit_embark", [unit_id, transport_id, embarked, exit, _told_in(exit.get("marks", {}))], 0)
 
 
 ## Who is outside here already only takes the places and the marks: the same message twice changes nothing.
-func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}) -> void:
+func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exit := {}, told_in := -1) -> void:
 	if army_manager == null:
 		return
 	var unit := army_manager.get_game_unit_by_id(unit_id)
@@ -3524,7 +3572,7 @@ func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exi
 			army_manager.set_unit_embarked(unit, tr, true)   # gate re-runs peer-side (idempotent)
 		return
 	army_manager.set_unit_embarked(unit, null, false, Vector3.INF, [] if exit.is_empty() else TransportExit.boarding_spots(unit))
-	move_objects_batch_networked(exit.get("at", []))
+	move_objects_batch_networked(TransportExit.of_the_living(unit, exit.get("at", [])))
 	for pose: Array in exit.get("poses", []):
 		sync_regiment_pose.callv(pose)
 	if not exit.get("start", {}).is_empty():
@@ -3532,4 +3580,4 @@ func sync_unit_embark(unit_id: String, transport_id: String, embarked: bool, exi
 	var marks: Dictionary = exit.get("marks", {})
 	for id: String in marks:
 		for key: String in marks[id]:
-			sync_unit_property(id, key, marks[id][key])
+			sync_unit_property(id, key, marks[id][key], told_in)

@@ -7,26 +7,34 @@ extends RefCounted
 
 
 ## {ModelInstance: [the core's kind, why in words]} over every unit with a base on the table; {} =
-## all can stand.
-static func breaks(main) -> Dictionary:
+## all can stand. `dropping`: models being released right now, judged at their live landing spot;
+## every other model is read at its resting place.
+static func breaks(main, dropping: Array = []) -> Dictionary:
 	var army: OPRArmyManager = main.opr_army_manager
 	if army == null or main.table == null:
 		return {}
 	var feet: Vector2 = main.table.table_size
 	var models: Array = []
 	var q := {"bases": [], "blocks": [], "table_ft": [feet.x, feet.y]}
+	var rest: Array = (
+		main.object_manager.enter_rest(dropping.is_empty()) if main.object_manager != null else []
+	)
 	for unit: GameUnit in army.get_all_game_units():
 		if unit == null:
 			continue
 		var alive := unit.get_alive_models().filter(_has_node)
-		if not alive.any(over_table.bind(main)):
+		if not alive.any(
+			func(m: ModelInstance) -> bool: return over_table(m, main, not dropping.has(m))
+		):
 			continue  # it waits on its tray
 		var host: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
 		var block := army.regiments.keys().find(host.unit_id)  # -1 = loose
 		for m: ModelInstance in alive:
 			models.append(m)
-			q["bases"].append(main._judged_base(m))
+			q["bases"].append(main._judged_base(m, not dropping.has(m)))
 			q["blocks"].append(block)
+	if main.object_manager != null:
+		main.object_manager.leave_rest(rest)
 	if models.is_empty():
 		return {}
 	var core: Object = CoreActivation.rules_core()
@@ -52,10 +60,14 @@ static func breaks(main) -> Dictionary:
 
 ## Whether any part of the model's base is over the table: a drop without one carries its models
 ## back to the tray.
-static func over_table(m: ModelInstance, main) -> bool:
-	if not _has_node(m):
+static func over_table(m: ModelInstance, main, include_local := true) -> bool:
+	if not _has_node(m) or SoloController.waits_off_table(m.unit):
 		return false
-	var at := m.node.global_position
+	var at: Vector3 = (
+		main.object_manager.rest_of(m.node, include_local)
+		if main.object_manager != null
+		else m.node.global_position
+	)
 	var reach: Rect2 = main._table_rect().grow(SoloController.model_base_radius_m(m))
 	return reach.has_point(Vector2(at.x, at.z))
 

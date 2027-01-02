@@ -33,6 +33,8 @@ func _build() -> void:
 	var feet: Vector2 = _main.map_layout_editor.table_size_feet
 	var biome := str(_main.table.biome)
 	opponent.set_system(system)
+	var lists: AiLists = lists_override if lists_override != null else _main._ai_lists
+	opponent.lists = lists
 	page = SetupOpponentStep.new()
 	page.table_mode = true
 	for seat: int in [1, 2, 3]:
@@ -52,8 +54,7 @@ func _build() -> void:
 	back.pressed.connect(queue_free)
 	fill.add_child(back)
 	opponent.loading = true
-	var lists: AiLists = lists_override if lists_override != null else _main._ai_lists
-	opponent.set_manifest(await lists.manifest())
+	opponent.set_manifest(await lists.manifest(), lists.manifest_cached)
 
 
 func _act() -> void:

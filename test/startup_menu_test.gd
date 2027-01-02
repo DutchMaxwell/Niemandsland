@@ -347,6 +347,18 @@ func test_notice_is_an_ok_only_card_that_frees_itself() -> void:
 	assert_bool(not is_instance_valid(card) or card.is_queued_for_deletion()).is_true()
 
 
+## The longest answer to a failed update fits on its card, and the card fits in the window.
+func test_the_notice_of_a_failed_update_fits_the_window() -> void:
+	var why := "there is not enough free space on the disk, 1024 MB are needed"
+	var card: PromptCard = _menu.call("_show_notice", "Update not installed", SelfUpdater.notice(why, false, UpdateChecker.RELEASES_PAGE_URL))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var panel: Control = card.find_child("Card", true, false)
+	assert_bool(_menu.get_viewport_rect().encloses(panel.get_global_rect())).override_failure_message("card %s" % panel.get_global_rect()).is_true()
+	assert_str(" ".join(_label_texts(card))).contains(why).contains("unzip it over your Niemandsland folder")
+	card.ok_button.pressed.emit()
+
+
 func _label_texts(root: Node) -> Array[String]:
 	var texts: Array[String] = []
 	for label: Node in root.find_children("*", "Label", true, false):
@@ -705,3 +717,73 @@ func test_menu_background_is_the_last_graphics_row() -> void:
 	assert_bool(graphics.get_child(graphics.get_child_count() - 1).is_ancestor_of(row)) \
 		.override_failure_message("Menu background is not the page's last row").is_true()
 	settings.hide()
+
+
+## The files of the game are about to change under it: the live scene gives way to its still and nothing is loaded any more. When the
+## update has failed, the scene comes back only over files that are known to be whole.
+func test_the_backdrop_stands_still_while_an_update_changes_the_files(whole: bool, test_parameters := [[true], [false]]) -> void:
+	var diorama: MenuDiorama = _menu.diorama
+	_menu._on_update_progress("Extracting", -1.0, null)
+	assert_object(diorama._camera).is_not_null()
+	_menu._on_update_progress("Installing", -1.0, null)
+	assert_int(diorama.get_child_count()).is_equal(0)
+	assert_float(diorama._cover_alpha).is_equal(1.0)
+	await _runner.simulate_frames(5)
+	assert_int(diorama.get_child_count()).is_equal(0)
+	assert_float(diorama._cover_alpha).is_equal(1.0)
+	var updater := SelfUpdater.new()
+	_menu.add_child(updater)
+	updater.old_version_works = whole
+	var path := OS.get_environment("PATH")
+	OS.set_environment("PATH", "/nowhere")   # no browser is found, so none comes up
+	_menu._on_update_failed("the disk is full", null, updater, "")
+	OS.set_environment("PATH", path)
+	await _runner.simulate_frames(5)
+	assert_int(diorama.get_child_count()).is_equal(1 if whole else 0)
+	assert_bool(diorama._camera != null).is_equal(whole)
+
+
+## An update that fails in the frame in which the exchange began: what has just been taken down is not taken down once more.
+func test_the_backdrop_is_taken_down_once(comes_back: bool, test_parameters := [[false], [true]]) -> void:
+	var diorama: MenuDiorama = _menu.diorama
+	await assert_error(_rests_and.bind(diorama, comes_back)).is_success()
+	await _runner.simulate_frames(5)
+	assert_int(diorama.get_child_count()).is_equal(1 if comes_back else 0)
+
+
+func _rests_and(diorama: MenuDiorama, comes_back: bool) -> void:
+	diorama.rest(true)
+	diorama.rest(not comes_back)
+
+
+class MenuThatEnds extends "res://scripts/startup_menu.gd":
+	var ended := false
+
+	func _end_game() -> void:
+		ended = true
+
+
+## Nobody plays on over files that may have changed underneath: when the player has read the notice, the game ends. Over a whole version it goes on.
+func test_closing_the_notice_ends_a_game_that_may_not_be_whole(whole: bool, test_parameters := [[true], [false]]) -> void:
+	var menu: Control = auto_free(load("res://scenes/startup_menu.tscn").instantiate())
+	menu.set_script(MenuThatEnds)
+	add_child(menu)
+	menu.setup_lists = false
+	var updater := SelfUpdater.new()
+	menu.add_child(updater)
+	updater.old_version_works = whole
+	var path := OS.get_environment("PATH")
+	OS.set_environment("PATH", "/nowhere")   # no browser is found, so none comes up
+	menu._on_update_failed("the disk is full", null, updater, "")
+	OS.set_environment("PATH", path)
+	await _runner.simulate_frames(5)
+	var cards := menu.get_children().filter(func(child: Node) -> bool: return child is PromptCard)
+	assert_array(cards).has_size(1)
+	assert_bool(menu.ended).is_false()
+	cards[0].ok_button.pressed.emit()
+	for i in 240:
+		if menu.ended or not is_instance_valid(cards[0]):
+			break
+		await get_tree().process_frame
+	await _runner.simulate_frames(5)
+	assert_bool(menu.ended).is_equal(not whole)

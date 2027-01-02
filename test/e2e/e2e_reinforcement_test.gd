@@ -223,6 +223,24 @@ func test_a_runtime_unit_gets_a_card_in_the_unit_dock() -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## Sort Table brings the imported armies back: the unit goes, its card too, also when it came out of a saved game.
+func test_a_runtime_unit_leaves_with_a_sort(loaded: bool, test_parameters := [[false], [true]]) -> void:
+	var mgr = _main.opr_army_manager
+	var gu: GameUnit = mgr.create_runtime_unit({"opr_unit": _profile("Clan Rats", 2, [])}, 1, _row(2, Vector3(0.4, 0.0, 0.4)), "reinforcement")
+	await _runner.simulate_frames(2)
+	if loaded:
+		var path := "user://e2e_reinforcement_%d.nml" % Time.get_ticks_usec()
+		_tmp_saves.append(path)
+		assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+		await _main.save_manager.load_game(path)
+		await _runner.simulate_frames(4)
+	assert_array([mgr.game_units.has(gu.unit_id), _main.unit_dock._cards.has(gu.unit_id)]).override_failure_message("fixture").is_equal([true, true])
+	_main.object_manager.sort_table()
+	await _runner.simulate_frames(2)
+	assert_array([mgr.game_units.has(gu.unit_id), _main.unit_dock._cards.has(gu.unit_id)]).is_equal([false, false])
+	await E2EBoot.settle(get_tree())
+
+
 # === 3. SAVE + LOAD — was RED: a half-built unit is silently dropped ========================
 
 func test_a_runtime_unit_survives_save_and_load_with_its_model_positions() -> void:
@@ -354,6 +372,27 @@ func test_a_fallen_hero_blocks_no_shaken_unit(whole_unit: bool, test_parameters 
 			assert_int(copy.get_alive_count()).is_equal(3)
 			assert_array(copy.get_attached_heroes()).is_empty()
 		assert_int(hero.get_alive_count()).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
+## GF Ratmen Clans 3.6.1: Clan Backup belongs to the Stalkers. The fallen Clan Handler has no vote.
+func test_stalkers_get_the_same_reinforcement_for_either_owner(pid: int, test_parameters := [[1], [2]]) -> void:
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 275
+	_main.opr_army_manager.current_round = 2
+	var squad := _carrier("Stalkers", 10, pid, ["Furious", "Scurry", "Reinforcement"])
+	var hero := _reg(E2EBoot.make_unit(_main, pid, "Clan Handler", [Vector3(0.25, 0.0, 0.0)]))
+	hero.unit_properties["special_rules"] = ["Hero", "Tough(3)", "Scurry"]
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	squad.is_shaken = true
+	hero.models[0].apply_damage(hero.models[0].wounds_current)
+	if pid == 1:
+		await _main.solo_begin_reinforcement(squad)
+	else:
+		await ArrivalFacade.reinforcement_round_start(_main, 2)
+	AiActRecorder.rules_epoch = epoch
+	assert_int(SoloController.reinforcement_due_round(squad)).override_failure_message(_log_text()).is_equal(3)
+	assert_int(hero.get_alive_count()).is_zero()
 	await E2EBoot.settle(get_tree())
 
 

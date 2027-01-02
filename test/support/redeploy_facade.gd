@@ -66,3 +66,38 @@ static func run_start_redeployment(main: Node, opener: int = 0) -> void:
 ## Ask the Re-Deployment setup gate directly for a given online slot.
 static func refuses_start(main: Node, slot: int) -> bool:
 	return main._redeploy_setup.refuses_start(main, slot)
+
+
+## The Re-Deployment answers this table counts, [side, unit_id] each.
+static func set_answers(main: Node, answers_given: Array) -> void:
+	main._redeploy_setup.restore(answers_given)
+
+
+static func answers(main: Node) -> Array:
+	return main._redeploy_setup.snapshot()
+
+
+## The online co-op question as the host's room state carries it, and what this table holds of it.
+static func restore_question(main: Node, state: Dictionary) -> void:
+	main._redeploy_setup.restore_coop(main, state)
+
+
+static func coop_redeploy_state(main: Node) -> Dictionary:
+	return main._redeploy_setup.coop_state()
+
+
+static func broadcast_room(main: Node) -> void:
+	main._broadcast_coop_room_state()
+
+
+static func select_objects(main: Node, objs: Array) -> void:
+	main.object_manager._deselect_all()
+	for o in objs:
+		main.object_manager._add_to_selection(o)
+
+
+## The host's room state as a host without the question sends it, delivered to `guest`.
+static func deliver_room_without_question(host: Node, guest: Node) -> void:
+	var state: Dictionary = host._build_coop_room_state()
+	state.erase("redeploy_coop")
+	guest._apply_coop_room_state(state)

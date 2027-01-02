@@ -9,7 +9,7 @@ const FIXTURE := "res://test/fixtures/setup_opponent/probe_list.json"
 const MANIFEST := {"probe": {"name": "Probe", "lists": [{"points": 100, "file": "_e2e_table_opponent_probe.json"}]}}
 
 
-const CACHED := "user://ai_lists_cache_v36/_e2e_table_opponent_probe.json"
+const CACHED := AiLists.CACHE_DIR + "/_e2e_table_opponent_probe.json"
 
 
 class Lists extends AiLists:

@@ -60,6 +60,8 @@ const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 const CoopR2Facade := preload("res://test/support/coop_online_r2_facade.gd")
+const CoopRulesFacade := preload("res://test/support/coop_rules_facade.gd")
+const CoopRegimentsFacade := preload("res://test/support/coop_regiments_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -67,6 +69,16 @@ const REG_NET0 := 9800
 const REG_TRAY_NET := 9799
 const IN2M := 0.0254
 var _reg_old_pose: Dictionary = {}   # M4b mismatch: the guest's pre-landing block pose for the forced resend test
+## Co-op Regiments sides proof: one block per seat, host and guest humans against a computer seat.
+const CR_HOST := "mp2_cr_h1"
+const CR_GUEST := "mp2_cr_g1"
+const CR_AI := "mp2_cr_a1"
+const CR_NET0 := 9700
+const CR_TRAY_NET := 9760
+var _coop_expected := {}
+var _coop_choice := ""
+var _coop_handle := 0
+var _coop_verdict := ""
 
 var _args: Dictionary = {}
 var _main: Node = null
@@ -603,6 +615,37 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		CoreActivation.announce(_main, _unit(str(payload["unit"])))
 	elif action == "leave_to_menu":
 		ok = await _leave_to_menu()
+	elif action == "coop_press_cancel":
+		var cu := _unit(str(payload.get("unit", "")))
+		ok = cu != null
+		if ok:
+			_main.radial_menu_controller.card_cancel_activation(cu)
+	elif action == "coop_move":
+		ok = await _coop_move(str(payload.get("unit", "")), float(payload.get("dx_in", 0.0)), float(payload.get("dz_in", 0.0)))
+	elif action == "coop_attack":
+		ok = await _coop_attack(str(payload.get("attacker", "")), str(payload.get("target", "")))
+	elif action == "coop_ask_choice":
+		ok = await _coop_ask_choice(str(payload.get("unit", "")))
+	elif action == "coop_score":
+		_coop_handle = CoopRegimentsFacade.core_round_end(_main)
+		ok = _coop_handle > 0
+	elif action == "coop_verdict":
+		CoopRegimentsFacade.show_game_summary(_main)
+		_coop_verdict = _coop_summary_text()
+		ok = not _coop_verdict.is_empty()
+	elif action == "coop_plant_swap":
+		var hs := int(_unit(CR_HOST).unit_properties.get("player_id", 0))
+		_unit(CR_HOST).unit_properties["player_id"] = int(_unit(CR_GUEST).unit_properties.get("player_id", 0))
+		_unit(CR_GUEST).unit_properties["player_id"] = hs
+	elif action == "coop_restore_owners":
+		for uid in _coop_expected:
+			var ou := _unit(str(uid))
+			if ou != null:
+				ou.unit_properties["player_id"] = int(_coop_expected[uid])
+	elif action == "coop_plant_slot3":
+		_main.solo_coop_table = false
+	elif action == "coop_restore_table":
+		_main.solo_coop_table = true
 	elif action == "setup_regiment":
 		ok = _setup_regiment()
 	elif action == "regiment_core_landing":
@@ -772,6 +815,53 @@ func _setup_fixture() -> bool:
 			_main.opr_army_manager.game_units[vu.unit_id] = vu
 			vu.unit_properties.merge({"game_system": "gf", "faction_folder": "battle_brothers"}, true)
 		_unit(VG_GUEST).unit_properties["special_rules"] = ["Vanguard"]
+	elif _args.has("coop-regiments"):
+		_main.set_table_system("aofr", "co-op regiments")
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		_main.opr_army_manager.current_round = 1
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		_main.solo_coop_table = true
+		_main.solo_ai_slots = {3: true}
+		CoopRegimentsFacade.set_game_finished(_main, false)
+		var cnid := CR_NET0
+		var ctray := CR_TRAY_NET
+		for cspec in [
+			[CR_HOST, 1, "Host Block", Vector3(-0.38, 0.0, 0.06)],
+			[CR_GUEST, 2, "Guest Block", Vector3(0.38, 0.0, 0.06)],
+			[CR_AI, 3, "Computer Block", Vector3(0.0, 0.0, 0.0)],
+		]:
+			var cunit := _spawn_unit(str(cspec[0]), int(cspec[1]), str(cspec[2]), cspec[3], cnid, 5)
+			if cunit == null:
+				return false
+			cnid += 5
+			cunit.unit_properties.merge({"game_system": "aofr", "faction_folder": "vampiric_undead",
+				"quality": 5, "defense": 5, "regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+			var crifle := OPRApiClient.OPRWeapon.new()
+			crifle.name = "Core Rifle"
+			crifle.range_value = 24
+			crifle.attacks = 1
+			var copr := OPRApiClient.OPRUnit.new()
+			copr.weapons = [crifle]
+			cunit.source_type = "opr"
+			cunit.source_data = copr
+			_main.opr_army_manager.game_units[str(cspec[0])] = cunit
+			for m in cunit.models:
+				(m as ModelInstance).node.add_to_group("opr_unit")
+			var creg: Regiment = _main.opr_army_manager.form_regiment(cunit)
+			if creg == null:
+				_failure = "coop-regiments: no regiment for %s" % str(cspec[0])
+				return false
+			creg.tray.set_meta("network_id", ctray)
+			ctray += 1
+			creg.tray.global_position = cspec[3]
+			creg.tray.rotation.y = 0.0
+			_coop_expected[str(cspec[0])] = int(cspec[1])
+		_main.terrain_overlay.update_objectives(
+			[Vector3(-0.38, 0.0, 0.06), Vector3(0.38, 0.0, 0.06), Vector3(0.0, 0.0, 0.0)], [0, 0, 0])
+		CoopR2Facade.ensure_solo_controller(_main)
+		CoopR2Facade.set_fast_batch(_main)
+		SoloHarness.lesson_paused(_main)
+		CoopRegimentsFacade.clear_pending_replies(_main)
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -859,6 +949,117 @@ func _spawn_unit(unit_id: String, player_id: int, display_name: String, pos: Vec
 		node.set_meta("model_instance", model)
 		node.set_meta("model_index", i)   # as equipment_distributor does; the full-state save reads it
 	return unit
+
+
+func _coop_plain() -> Dictionary:
+	var st := BattleSim.capture(_main.opr_army_manager,
+		func() -> Array: return _main.terrain_overlay.get_objectives(),
+		func(i: int) -> int: return _main.terrain_overlay.get_objective_owner(i),
+		_main.opr_army_manager.current_round, CoopRegimentsFacade.total_rounds(_main), Callable(), Callable(), Callable(), 0, null,
+		_main.is_coop_table(), _main.solo_ai_slots.keys())
+	return BattleSim.state_to_plain(st)
+
+
+func _coop_audit() -> Array:
+	var errors: Array = []
+	var plain := _coop_plain()
+	var units: Dictionary = plain.get("units", {})
+	for u in _main.opr_army_manager.game_units.values():
+		var gu := u as GameUnit
+		if gu == null or gu.is_attached():
+			continue
+		var seat := int(gu.unit_properties.get("player_id", 0))
+		var want_seat := int(_coop_expected.get(gu.unit_id, seat))
+		var side := int(_main.side_for_slot(seat))
+		if seat != want_seat:
+			errors.append("table: %s seat %d, expected %d" % [gu.get_name(), seat, want_seat])
+		if not [1, 2].has(side):
+			errors.append("table: %s seat %d is side %d outside [1, 2]" % [gu.get_name(), seat, side])
+		var row: Dictionary = units.get(gu.unit_id, {})
+		if row.is_empty():
+			errors.append("core: %s has no row" % gu.get_name())
+			continue
+		var row_side := int(row.get("player", -1))
+		var row_owner := int(row.get("owner", row_side))
+		if not [1, 2].has(row_side):
+			errors.append("core: %s side %d outside [1, 2]" % [gu.get_name(), row_side])
+		if row_side != int(_main.side_for_slot(want_seat)):
+			errors.append("core: %s side %d != expected side %d" % [gu.get_name(), row_side, int(_main.side_for_slot(want_seat))])
+		if row_owner != want_seat:
+			errors.append("core: %s owner %d, expected seat %d" % [gu.get_name(), row_owner, want_seat])
+	for s in CoopRulesFacade.human_sides(_main):
+		if not [1, 2].has(int(s)) or int(s) == 2:
+			errors.append("human side %d outside the people side" % int(s))
+	var owners: Array = _main.terrain_overlay.get_objective_owners()
+	for i in owners.size():
+		var o := int(owners[i])
+		if o != 0 and not [1, 2].has(o):
+			errors.append("objective %d owner %d outside [1, 2]" % [i, o])
+	return errors
+
+
+func _coop_move(unit_id: String, dx_in: float, dz_in: float) -> bool:
+	var gu := _unit(unit_id)
+	if gu == null:
+		return false
+	var reg: Regiment = _main.opr_army_manager.regiments.get(unit_id)
+	if reg == null or not is_instance_valid(reg.tray):
+		return false
+	var tray: RegimentTray = reg.tray
+	var camera := Camera3D.new()
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_main.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 0.85
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	camera.rotation.x = -PI / 2
+	camera.make_current()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var manager: ObjectManager = _main.object_manager
+	manager._deselect_all()
+	manager._add_to_selection(tray)
+	var at := tray.global_position * Vector3(1.0, 0.0, 1.0)
+	var from := camera.unproject_position(at)
+	var to := camera.unproject_position(at + Vector3(dx_in, 0.0, dz_in) * IN2M)
+	manager._start_dragging(from)
+	if not manager._is_dragging:
+		_failure = "coop_move: drag did not lift %s" % unit_id
+		camera.queue_free()
+		return false
+	for i in 4:
+		manager._update_drag(from.lerp(to, float(i + 1) / 4.0))
+		await get_tree().process_frame
+	manager._stop_dragging()
+	camera.queue_free()
+	await get_tree().create_timer(0.3).timeout
+	return true
+
+
+func _coop_attack(attacker_id: String, target_id: String) -> bool:
+	var attacker := _unit(attacker_id)
+	var target := _unit(target_id)
+	if attacker == null or target == null:
+		return false
+	await CoopRegimentsFacade.run_human_attack(_main, attacker, target)
+	return true
+
+
+func _coop_ask_choice(unit_id: String) -> bool:
+	var gu := _unit(unit_id)
+	if gu == null:
+		return false
+	_coop_choice = await CoopRegimentsFacade.owner_choice(_main, gu, "post_melee:%s" % gu.unit_id,
+		["3", "consolidate", "block"], "choice", 0, {})
+	return true
+
+
+func _coop_summary_text() -> String:
+	for c in _main.get_children():
+		if c is CanvasLayer and c.name == "GameOverLayer":
+			var label := c.find_child("Summary", true, false) as Label
+			return label.text if label != null else "<no Summary label>"
+	return "<no summary dialog>"
 
 
 ## M4b: the regiment, spawned and formed alike on both peers (as the fixture spawns its units on both).
@@ -1071,9 +1272,10 @@ func _run_remote_save_attack() -> void:
 	_remote_save_wounds = -1
 	_remote_save_faces = -1
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
-	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+	var answer: Variant = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
 		"defense": 4, "ap": 0})
+	var faces: Array = [] if answer == null else answer   # null: called off with its table, no dice
 	var wounds := 0
 	for f in faces:
 		if int(f) < 4:
@@ -1617,6 +1819,14 @@ func _snapshot() -> Dictionary:
 		state.occupied_slots = slots
 		for peer_id in nm.peer_to_slot:
 			state.peers[str(peer_id)] = int(nm.peer_to_slot[peer_id])
+	if _args.has("coop-regiments"):
+		state["coop_audit"] = _coop_audit()
+		state["coop_choice"] = _coop_choice
+		state["coop_handle"] = _coop_handle
+		state["coop_verdict"] = _coop_verdict
+		state["coop_owner_answers"] = CoopRegimentsFacade.owner_answers(_main)
+		state["objective_owners"] = _main.terrain_overlay.get_objective_owners() if _main.terrain_overlay != null else []
+		state["coop_table"] = _main.is_coop_table()
 	if _args.has("regiment-wounds") or _args.has("regiment"):
 		state["reg_received"] = _reg_received.duplicate()
 		state["watching"] = lobby != null and lobby.relay_peer != null and lobby.relay_peer.command_received.is_connected(_count_regiment)

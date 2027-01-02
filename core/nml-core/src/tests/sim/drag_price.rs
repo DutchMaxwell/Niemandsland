@@ -6,7 +6,7 @@ use super::joined_allowance::{joined, seams};
 use super::*;
 use crate::activation::drag_price::{drag_price, DragAnswer, DragAsk};
 use crate::activation::{
-    check_move, check_move_within, with_heroes, Check, Drop, Walk, PLAYER_DROP_SLACK_IN,
+    check_move, check_move_within, with_heroes, Check, Drop, Walk,
 };
 use crate::mv::step::{movers_of, Mover};
 use crate::sim::ADVANCE;
@@ -624,6 +624,13 @@ fn shape_08_earlier_trail_is_priced_by_the_epochs_rules() {
             &prior,
             5.0 * IN2M,
         );
+        if epoch == E247 {
+            near(ans.prior_in, 3.5, "shape 8 epoch 247 prior");
+            near(ans.prior_climb_in, 0.0, "shape 8 epoch 247 prior climb");
+        } else {
+            near(ans.prior_in, 5.5, "shape 8 epoch 248 prior");
+            near(ans.prior_climb_in, 2.0, "shape 8 epoch 248 prior climb");
+        }
         keeps.push((ans.keep_m / IN2M, ans.why, ans.used_in, ans.band_in));
     }
     near(keeps[0].0, 2.5, "shape 8 epoch 247 keep");
@@ -676,6 +683,8 @@ fn shape_09_difficult_cap_counts_total_travel_with_the_prior_legs() {
         near(ok.keep_m / IN2M, 3.0, &format!("shape 9 epoch {epoch} 3\" keep"));
         assert_eq!(ok.why, "", "shape 9 epoch {epoch}: 5 of 6 is legal");
         near(ok.used_in, 5.0, &format!("shape 9 used epoch {epoch}"));
+        near(ok.prior_in, 2.0, &format!("shape 9 prior epoch {epoch}"));
+        near(ok.prior_climb_in, 0.0, &format!("shape 9 prior climb epoch {epoch}"));
         near(ok.band_in, 6.0, &format!("shape 9 band epoch {epoch}"));
         assert!(!ok.dry, "shape 9 epoch {epoch}: one inch left");
         let cuts = ask(RUSH, [2.0, 0.0], &offsets, east(2.0, 5.0, 0.0));
@@ -1085,7 +1094,7 @@ fn an_invalid_ask_is_refused_without_being_dry() {
     let (st, statics) = loose(&[], E248);
     let a = DragAsk { mode: ADVANCE, path: east(0.0, 4.0, 0.0), ..Default::default() };
     let ans = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &a, &[]);
-    assert_eq!((ans.why, ans.dry), ("other", false));
+    assert_eq!((ans.why, ans.dry, ans.invalid), ("other", false, true));
 }
 
 
@@ -1219,7 +1228,8 @@ fn probe(
     let measured = whole.as_ref().unwrap_or(st);
     let drop = make_drop(st, 0, ask, prior, keep_m);
     let mut walk = Walk::default();
-    let check = check_move_within(statics, st, measured, 0, seams(epoch), terrain, &drop, true, PLAYER_DROP_SLACK_IN, &mut walk);
+    // The drag price keeps to the limit without the player's 0.01" drop slack; the test walk uses the same noise floor.
+    let check = check_move_within(statics, st, measured, 0, seams(epoch), terrain, &drop, true, 1e-5, &mut walk);
     match check {
         Check::Ok { .. } => (true, String::new(), walk),
         Check::Refused { reason } => (false, reason, walk),
@@ -1327,7 +1337,7 @@ fn a_hero_outside_the_hand_who_walked_seven_is_held_by_difficult_terrain() {
     assert_eq!(ans.member, 1, "the outside Hero holds the line");
     assert_eq!(ans.why, "difficult");
     near(ans.used_in, 7.0, "outside Hero used");
-    near(ans.limit_in, 6.0, "outside Hero limit");
+    near(ans.limit_in, 12.0, "outside Hero limit: the kept beginning ends before the wood");
     near(ans.climb_in, 0.0, "outside Hero climb");
     assert!(ans.keep_m > 0.0, "the clear part before the wood stands");
 }
@@ -1637,6 +1647,146 @@ fn the_answer_matches_a_slow_walk_on_two_hundred_seeded_cases() {
         assert_eq!(got.dry, expect_dry, "{label}: dry {} vs landing {} (used {:.4} band {:.4})", got.dry, expect_dry, expect.2, expect.3);
     }
 }
+
+/// A 32 mm base (16 mm radius) at x = -10" facing a wood spanning x = 0..6" (3" cells centred at 1.5 and 4.5).
+fn rush_to_wood() -> (State, Vec<UnitStatic>, Terrain) {
+    let (mut st, statics) = loose(&[], E248);
+    st.positions[0] = vec![[-10.0 * IN2M, 0.0, 0.0]];
+    st.wounds[0] = vec![1];
+    st.alive[0] = 1;
+    Rc::make_mut(&mut st.radii)[0] = vec![0.016];
+    (st, statics, board(vec![forest_obb(0.0, 6.0)]))
+}
+
+/// The core keeps the clear approach to the wood (limit 12) and reports its numbers, not the refused probe's 6.
+#[test]
+fn rush_towards_a_wood_keeps_the_clear_approach_in_one_motion_and_two_drags() {
+    let (st, statics, terrain) = rush_to_wood();
+    let one = ask(RUSH, [-10.0, 0.0], &[[0.0, 0.0]], east(-10.0, 11.0, 0.0));
+    let a = verify("rush wood one motion", &st, &statics, 0, 0, &terrain, E248, &one, &[vec![Vec::new()]], 11.0 * IN2M);
+    near(a.keep_m / IN2M, 9.37, "rush wood one motion keep");
+    assert_eq!(a.why, "difficult", "rush wood one motion why");
+    near(a.used_in, 9.37, "rush wood one motion used");
+    near(a.band_in, 12.0, "rush wood one motion band");
+    near(a.limit_in, 12.0, "rush wood one motion limit belongs to the kept beginning");
+    near(a.reason_limit_in, 6.0, "rush wood one motion reason names the refused probe's limit");
+    assert!(!a.dry, "rush wood one motion is not dry");
+    let prior = vec![vec![vec![[-10.0 * IN2M, 0.0], [-8.0 * IN2M, 0.0]]]];
+    let two = ask(RUSH, [-8.0, 0.0], &[[0.0, 0.0]], east(-8.0, 9.0, 0.0));
+    let b = verify("rush wood two drags", &st, &statics, 0, 0, &terrain, E248, &two, &prior, 9.0 * IN2M);
+    near(b.keep_m / IN2M, 7.37, "rush wood two drags keep");
+    assert_eq!(b.why, "difficult", "rush wood two drags why");
+    near(b.used_in, 9.37, "rush wood two drags used");
+    near(b.prior_in, 2.0, "rush wood two drags prior");
+    near(b.band_in, 12.0, "rush wood two drags band");
+    near(b.limit_in, 12.0, "rush wood two drags limit belongs to the kept beginning");
+    near(b.reason_limit_in, 6.0, "rush wood two drags reason names the refused probe's limit");
+}
+
+/// The earlier legs of an Aircraft are its own flown inches: 4 + 2 + 1, each drag priced from the pickup on.
+#[test]
+fn aircraft_prior_legs_are_priced_by_the_same_walk() {
+    let (mut st, statics) = loose(&[], E248);
+    st.aircraft[0] = true;
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    st.wounds[0] = vec![1];
+    st.alive[0] = 1;
+    Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+    let leg = |a: f64, b: f64| vec![[a * IN2M, 0.0], [b * IN2M, 0.0]];
+    let one = ask(ADVANCE, [0.0, 0.0], &[[0.0, 0.0]], east(0.0, 4.0, 0.0));
+    let a = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &one, &[vec![Vec::new()]]);
+    assert_eq!(a.why, "", "aircraft first leg accepted");
+    near(a.keep_m / IN2M, 4.0, "aircraft first keep");
+    near(a.used_in, 4.0, "aircraft first used");
+    let two = ask(ADVANCE, [4.0, 0.0], &[[0.0, 0.0]], east(4.0, 2.0, 0.0));
+    let b = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &two, &[vec![leg(0.0, 4.0)]]);
+    assert_eq!(b.why, "", "aircraft second leg accepted");
+    near(b.keep_m / IN2M, 2.0, "aircraft second keep");
+    near(b.used_in, 6.0, "aircraft second used");
+    near(b.prior_in, 4.0, "aircraft second prior");
+    near(b.prior_climb_in, 0.0, "aircraft second prior climb");
+    near(b.band_in, 36.0, "aircraft second band");
+    assert!(!b.dry, "aircraft second is not dry");
+    let three = ask(ADVANCE, [6.0, 0.0], &[[0.0, 0.0]], east(6.0, 1.0, 0.0));
+    let c = drag_price(&statics, &st, 0, &Terrain::default(), seams(E248), &three, &[vec![leg(0.0, 4.0), leg(4.0, 6.0)]]);
+    assert_eq!(c.why, "", "aircraft third leg accepted");
+    near(c.keep_m / IN2M, 1.0, "aircraft third keep");
+    near(c.used_in, 7.0, "aircraft third used");
+    near(c.prior_in, 6.0, "aircraft third prior");
+    near(c.band_in, 36.0, "aircraft third band");
+    assert!(!c.dry, "aircraft third is not dry");
+}
+
+/// The earlier 2" drop off a 2" cliff is priced with its fall (4" total, 2" climb); the next 1" on level ground is 1 of 2 left.
+#[test]
+fn a_prior_cliff_drop_is_priced_by_the_same_walk() {
+    let (st, statics, terrain) = skirmish_gap();
+    let first = ask(ADVANCE, [-4.5, 1.5], &[[0.0, 0.0]], east(-4.5, 2.0, 1.5));
+    let a = drag_price(&statics, &st, 0, &terrain, seams(E248), &first, &[vec![Vec::new()]]);
+    assert_eq!(a.why, "", "cliff drop accepted");
+    near(a.keep_m / IN2M, 2.0, "cliff drop keep");
+    near(a.used_in, 4.0, "cliff drop used");
+    near(a.climb_in, 2.0, "cliff drop climb");
+    let prior = vec![vec![vec![[-4.5 * IN2M, 1.5 * IN2M], [-2.5 * IN2M, 1.5 * IN2M]]]];
+    let second = ask(ADVANCE, [-2.5, 1.5], &[[0.0, 0.0]], east(-2.5, 1.0, 1.5));
+    let b = drag_price(&statics, &st, 0, &terrain, seams(E248), &second, &prior);
+    assert_eq!(b.why, "", "level inch accepted");
+    near(b.keep_m / IN2M, 1.0, "level inch keep");
+    near(b.used_in, 5.0, "level inch used");
+    near(b.prior_in, 4.0, "level inch prior includes the drop");
+    near(b.prior_climb_in, 2.0, "level inch prior climb includes the drop");
+    near(b.climb_in, 2.0, "level inch whole climb");
+    near(b.band_in, 6.0, "level inch band");
+    near(b.limit_in, 6.0, "level inch limit");
+    assert!(!b.dry, "level inch leaves one inch");
+}
+
+// The invariant check takes the case at once: label, board, rules, ask, prior, this drag and the landing.
+#[allow(clippy::too_many_arguments)]
+fn assert_prior_split(label: &str, st: &State, statics: &[UnitStatic], terrain: &Terrain, ask: &DragAsk, prior: &[Vec<Vec<[f64; 2]>>], this_drag: f64, keep_in: f64) {
+    let whole = drag_price(statics, st, 0, terrain, seams(E248), ask, prior);
+    let mut zero = ask.clone();
+    zero.path = vec![ask.anchor];
+    let before = drag_price(statics, st, 0, terrain, seams(E248), &zero, prior);
+    assert!((whole.prior_in - before.used_in).abs() < EPS, "{label}: prior_in {} vs prior alone {}", whole.prior_in, before.used_in);
+    assert!((before.used_in + (whole.used_in - whole.prior_in) - whole.used_in).abs() < EPS, "{label}: split");
+    assert!((whole.used_in - whole.prior_in - this_drag).abs() < 0.08, "{label}: this drag {} vs {this_drag}", whole.used_in - whole.prior_in);
+    near(whole.keep_m / IN2M, keep_in, &format!("{label}: keep"));
+    let drop = make_drop(st, 0, ask, prior, whole.keep_m);
+    assert!(matches!(check_move(statics, st, 0, seams(E248), terrain, &drop, true), Check::Ok { .. }), "{label}: landing accepted");
+    let end = drop.placed[0];
+    let landed = (end[0] - ask.anchor[0]).hypot(end[2] - ask.anchor[1]) / IN2M;
+    assert!((landed - whole.keep_m / IN2M).abs() < 0.08, "{label}: landing {landed} vs keep {}", whole.keep_m / IN2M);
+}
+
+/// For every new shape price(prior) + this drag = price(whole), and the landing length is keep.
+#[test]
+fn price_of_prior_plus_this_drag_is_the_price_of_the_whole() {
+    let (st, statics, terrain) = rush_to_wood();
+    let one = ask(RUSH, [-10.0, 0.0], &[[0.0, 0.0]], east(-10.0, 11.0, 0.0));
+    assert_prior_split("rush wood one", &st, &statics, &terrain, &one, &[vec![Vec::new()]], 9.37, 9.37);
+    let prior = vec![vec![vec![[-10.0 * IN2M, 0.0], [-8.0 * IN2M, 0.0]]]];
+    let two = ask(RUSH, [-8.0, 0.0], &[[0.0, 0.0]], east(-8.0, 9.0, 0.0));
+    assert_prior_split("rush wood two", &st, &statics, &terrain, &two, &prior, 7.37, 7.37);
+    let (mut plane, pstatics) = loose(&[], E248);
+    plane.aircraft[0] = true;
+    plane.positions[0] = vec![[0.0, 0.0, 0.0]];
+    plane.wounds[0] = vec![1];
+    plane.alive[0] = 1;
+    Rc::make_mut(&mut plane.radii)[0] = vec![IN2M];
+    let leg = |a: f64, b: f64| vec![[a * IN2M, 0.0], [b * IN2M, 0.0]];
+    let p2 = ask(ADVANCE, [4.0, 0.0], &[[0.0, 0.0]], east(4.0, 2.0, 0.0));
+    assert_prior_split("plane 4+2", &plane, &pstatics, &Terrain::default(), &p2, &[vec![leg(0.0, 4.0)]], 2.0, 2.0);
+    let p3 = ask(ADVANCE, [6.0, 0.0], &[[0.0, 0.0]], east(6.0, 1.0, 0.0));
+    assert_prior_split("plane 4+2+1", &plane, &pstatics, &Terrain::default(), &p3, &[vec![leg(0.0, 4.0), leg(4.0, 6.0)]], 1.0, 1.0);
+    let (cliff, cstatics, cterrain) = skirmish_gap();
+    let c1 = ask(ADVANCE, [-4.5, 1.5], &[[0.0, 0.0]], east(-4.5, 2.0, 1.5));
+    assert_prior_split("cliff drop", &cliff, &cstatics, &cterrain, &c1, &[vec![Vec::new()]], 4.0, 2.0);
+    let cprior = vec![vec![vec![[-4.5 * IN2M, 1.5 * IN2M], [-2.5 * IN2M, 1.5 * IN2M]]]];
+    let c2 = ask(ADVANCE, [-2.5, 1.5], &[[0.0, 0.0]], east(-2.5, 1.0, 1.5));
+    assert_prior_split("cliff then level", &cliff, &cstatics, &cterrain, &c2, &cprior, 1.0, 1.0);
+}
+
 /// Release benchmark: 21 models, 30 pieces of ruins and cliffs, a bent path of 40 points, three earlier legs.
 #[test]
 #[ignore = "benchmark: run with --release -- --ignored --nocapture"]

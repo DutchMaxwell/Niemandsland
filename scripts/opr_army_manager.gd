@@ -1144,6 +1144,8 @@ func settle_spawn_drop() -> void:
 ## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
 	table_generation += 1
+	if network_manager != null:
+		network_manager.call_off_builds()
 	for player_id in _regiment_drops.keys():
 		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
@@ -2604,12 +2606,14 @@ static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> Array:
 ## Advances to the next game round (OPR round transition - pure bookkeeping):
 ## every unit may activate again and casters gain their per-round points (capped).
 ## The players, not the app, decide when to call this.
-func advance_round() -> void:
+## `gives` false: a Sort Table has overtaken this round, so its units keep what the sort gave them.
+func advance_round(gives := true) -> void:
 	CoreActivation.note_round_end(self)   # one-core P3 step 52c: the ending round's result for a late digest check (flag on)
 	current_round += 1
 	for game_unit in game_units.values():
-		if game_unit:
+		if game_unit and gives:
 			game_unit.reset_activation()
+			game_unit.takes_mark("activated_via_coordinate", current_round)   # wiped with it: a hand-off of the round before that arrives late counts no more
 			game_unit.add_round_caster_points()
 	round_advanced.emit(current_round)
 
@@ -2675,17 +2679,7 @@ func retire_army(player_id: int) -> void:
 	_cancel_regiment_drop(player_id)
 	# Loaded and remote models are registered by GameUnit, without import mappings.
 	for gu in get_game_units_for_player(player_id):
-		game_units.erase(gu.unit_id)
-		var regiment: Regiment = regiments.get(gu.unit_id)
-		if regiment != null and is_instance_valid(regiment.tray):
-			object_manager.deselect_object(regiment.tray)
-			regiment.tray.queue_free()
-		regiments.erase(gu.unit_id)
-		for model in gu.models:
-			if is_instance_valid(model.node):
-				model_to_unit.erase(model.node)
-				object_manager.deselect_object(model.node)
-				model.node.queue_free()
+		_retire_unit(gu)
 	var army: OPRApiClient.OPRArmy = armies.get(player_id)
 	if army != null:
 		for unit in army.units:
@@ -2693,6 +2687,30 @@ func retire_army(player_id: int) -> void:
 			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
 	if undo_manager != null: undo_manager.drop_gone_actions()
+
+
+func _retire_unit(gu: GameUnit) -> void:
+	game_units.erase(gu.unit_id)
+	var regiment: Regiment = regiments.get(gu.unit_id)
+	if regiment != null and is_instance_valid(regiment.tray):
+		object_manager.deselect_object(regiment.tray)
+		regiment.tray.queue_free()
+	regiments.erase(gu.unit_id)
+	for model in gu.models:
+		if is_instance_valid(model.node):
+			model_to_unit.erase(model.node)
+			object_manager.deselect_object(model.node)
+			model.node.queue_free()
+
+
+## Sort Table brings the imported armies back: a unit that a rule made during the battle goes for good, out of its army's roster too.
+func retire_made_unit(gu: GameUnit) -> void:
+	_retire_unit(gu)
+	unit_to_models.erase(gu.source_data)
+	unit_to_game_unit.erase(gu.source_data)
+	var army: OPRApiClient.OPRArmy = armies.get(int(gu.unit_properties.get("player_id", 0)))
+	if army != null:
+		army.units.erase(gu.source_data)
 
 
 ## Clear all armies and spawned models
@@ -3555,6 +3573,7 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 		# its passengers ride the transport's own reserve and arrive INSIDE it. Without this,
 		# both arrival loops would ALSO place the cargo on the table (double arrival).
 		unit.unit_properties["ambush_reserve"] = false
+		unit.unit_properties.erase("waits_off_table")
 		var cargo: Array = transport.unit_properties.get("cargo_unit_ids", [])
 		if not cargo.has(unit.unit_id):
 			cargo.append(unit.unit_id)
@@ -3569,7 +3588,7 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 		# against the fully-within-6" zone + overlap); without them the auto-placer decides.
 		exit_spots = override_spots
 		if exit_spots.is_empty() and RegimentExitTable.is_block(self, unit):   # without room it takes `return_spots`, where its tray still is
-			exit_spots = RegimentExitTable.stand(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+			exit_spots = RegimentExitTable.stand(_exit_main(), unit, transport, exit_toward)
 		elif exit_spots.is_empty():
 			exit_spots = disembark_positions(transport, unit, exit_toward)
 		unit.unit_properties.erase("embarked_in")
@@ -3637,10 +3656,14 @@ func disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vecto
 	return _exit_positions(transport, unit, exit_toward, false)
 
 
+func _exit_main() -> Node:
+	return get_parent() if get_parent() != null and "object_manager" in get_parent() else get_node_or_null("/root/Main")
+
+
 ## Solo uses the complete core formation or stays aboard. Manual exits and spills keep their placer.
 func solo_disembark_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3) -> Array:
 	if transport != null and unit != null and RegimentExitTable.is_block(self, unit):
-		return RegimentExitTable.leave(get_node_or_null("/root/Main"), unit, transport, exit_toward)
+		return RegimentExitTable.leave(_exit_main(), unit, transport, exit_toward)
 	return _exit_positions(transport, unit, exit_toward, true)
 
 
@@ -3658,13 +3681,13 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 		return []
 	var t_shape := SeparationChecker.shape_for_model(t_model)
 	var t_r: float = t_shape.bounding_radius() if t_shape != null else SeparationChecker.DEFAULT_BASE_RADIUS_M
-	# Destroyed transport (cargo spill): its model is already PARKED on the tray — the rule places
-	# the cargo "within 6\" of the transport BEFORE it's removed", i.e. at its last TABLE spot,
-	# which dead-parking stashed as revive_transform.
+	var main_node := _exit_main()
+	var om: Node = main_node.object_manager if main_node != null else null
+	var rest: Array = om.enter_rest(true) if om != null else []
+	var t_pos := RegimentExitTable.carrier_place(transport, main_node)
 	var t_xf: Transform3D = t_model.node.global_transform
 	if not t_model.is_alive and t_model.node.has_meta("revive_transform"):
 		t_xf = t_model.node.get_meta("revive_transform")
-	var t_pos: Vector3 = t_xf.origin
 	var dir: Vector3 = exit_toward - t_pos if exit_toward != Vector3.INF else -t_xf.basis.z
 	dir.y = 0.0
 	if dir.length_squared() < 0.000001:
@@ -3686,20 +3709,24 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 			var sh := SeparationChecker.shape_for_model(mi)
 			radii.append(sh.bounding_radius() if sh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)
 	if radii.is_empty():
+		if om != null:
+			om.leave_rest(rest)
 		return []
 	var blockers: Array = []   # [{p: Vector3, r: float}] — every live base not in the moving chain
 	for g in game_units.values():
 		var gu := g as GameUnit
 		if gu == null or chain.has(gu):
 			continue
-		for om in gu.get_alive_models():
-			var oi := om as ModelInstance
+		for om_m in gu.get_alive_models():
+			var oi := om_m as ModelInstance
 			if oi.node == null or not is_instance_valid(oi.node) or bool(oi.node.get_meta("embarked", false)) \
 					or bool(oi.node.get_meta("deleted", false)):
 				continue
 			var osh := SeparationChecker.shape_for_model(oi)
 			blockers.append({"p": oi.node.global_position,
 				"r": (osh.bounding_radius() if osh != null else SeparationChecker.DEFAULT_BASE_RADIUS_M)})
+	if om != null:
+		om.leave_rest(rest)
 	if solo:
 		var discs := PackedFloat64Array()
 		for blocker in blockers:

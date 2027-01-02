@@ -46,5 +46,39 @@ static func set_ambush_timeout(main: Node, seconds: float) -> void:
 	main._ambush_turn_timeout_s = seconds
 
 
+## How much of the guest's waiting time the host has counted on the open question.
+static func ambush_waited(main: Node) -> float:
+	return main._ambush_turn_waited_s
+
+
 static func cancel_ambush(main: Node) -> void:
 	main._cancel_ambush()
+
+
+static func log_text(main: Node) -> String:
+	return main.battle_log.export_as_text() if main.battle_log != null else ""
+
+
+## A player's real grab of `node`, carried to `to` and not let go. The object manager asks /root/Main about its table,
+## and two tables stand side by side here: `main` carries that name while its player grabs.
+static func hold_drag(main: Node, node: Node3D, to: Vector3) -> void:
+	var first: Node = main.get_tree().root.get_node("Main")
+	var own := main.name
+	first.name = "MainAside"
+	main.name = "Main"
+	var om: Node3D = main.object_manager
+	om._deselect_all()
+	om._add_to_selection(node)
+	var cam: Camera3D = main.get_viewport().get_camera_3d()
+	om._start_dragging(cam.unproject_position(node.global_position))
+	om._update_drag(cam.unproject_position(to))
+	main.name = own
+	first.name = "Main"
+
+
+static func is_dragging(main: Node) -> bool:
+	return main.object_manager._is_dragging
+
+
+static func release_drag(main: Node) -> void:
+	main.object_manager._stop_dragging()

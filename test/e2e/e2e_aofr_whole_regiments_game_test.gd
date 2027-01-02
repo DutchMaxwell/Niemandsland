@@ -140,6 +140,7 @@ var _activations_started := 0
 var _activations_done := 0
 var _charges := 0
 var _pivots := 0
+var _turns := 0
 var _lost_models := 0
 var _lost_ranks := 0
 var _morale_rolls := 0
@@ -199,7 +200,7 @@ var _act_member_names := {}
 static func _case_rows() -> Array:
 	var f := OS.get_environment("NML_GAMES_FILE").strip_edges()
 	if f.is_empty():
-		return [[20261228], [20261229], [20261230]]
+		return [[20261228], [20261240], [20261230]]
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(f))
 	var out: Array = []
 	if parsed is Array:
@@ -217,6 +218,7 @@ func before_test() -> void:
 	_activations_done = 0
 	_charges = 0
 	_pivots = 0
+	_turns = 0
 	_lost_models = 0
 	_lost_ranks = 0
 	_morale_rolls = 0
@@ -419,6 +421,8 @@ func _on_ai_unit_activated(unit: GameUnit) -> void:
 				var drift: float = now.distance_to(was as Vector2)
 				var turned: bool = absf(angle_difference(float(prev.get("facing", yaw_now)), yaw_now)) > YAW_TOL_RAD
 				_act_turn_only = turned and drift <= 0.1 * INCH + 0.0005
+				if _act_turn_only:
+					_turns += 1
 	_last_activation = "seq=%d round=%d unit=%s action=%s" % [
 		_activations_started, _round(), _act_actor_name, _act_verb]
 	_last_activation_ms = Time.get_ticks_msec()
@@ -759,6 +763,10 @@ func _refusal_ok(refusals: int) -> bool:
 	return refusals == 0
 
 
+func _turn_in_place_ok(turns: int) -> bool:
+	return turns > 0
+
+
 func _bounded_wait(condition: Callable, seconds: float) -> bool:
 	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < until:
@@ -939,6 +947,7 @@ func _planted_faults() -> void:
 	_diff_rows.clear()
 	_off_field_skipped.clear()
 	_pivots = 0
+	_turns = 0
 	_lost_models = 0
 	_lost_ranks = 0
 	_charges = 0
@@ -956,6 +965,9 @@ func _planted_bookkeeping_checks() -> void:
 	assert_str(_validate_rows(rows_refused, _activations_started)).override_failure_message("a refused row stayed green").is_not_empty()
 	assert_bool(_refusal_ok(1)).override_failure_message("a refusal stayed green").is_false()
 	assert_bool(_refusal_ok(0)).is_true()
+	assert_bool(_turn_in_place_ok(0)).override_failure_message("a game without a turn in place stayed green").is_false()
+	if _seed == 20261240:
+		assert_bool(_turn_in_place_ok(_turns)).override_failure_message("the real turn in place is not green").is_true()
 	assert_bool(await _bounded_wait(func() -> bool: return false, 0.05)).override_failure_message("a stalled condition did not time out").is_false()
 	assert_bool(await _bounded_wait(func() -> bool: return true, 0.05)).override_failure_message("a met condition did not pass").is_true()
 
@@ -1084,6 +1096,7 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 		"charges": _charges,
 		"charges_core": charges_core,
 		"turns": _pivots,
+		"turns_in_place": _turns,
 		"casts": _casts,
 		"morale_tests": _morale_rolls + _spell_morale_rolls,
 		"morale_rolls": _morale_rolls,
@@ -1391,9 +1404,9 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	var refusals := CoreActivation.ai_refusals - _refusals_before
 	var runs := CoreActivation.ai_runs - _runs_before
 	var charges_core := CoreActivation.ai_charges - _charges_before
-	printerr("RESULT head=%s seed=%d epoch=%d rounds=%d activations_started=%d activations_done=%d turns_or_pivots=%d charges=%d charges_core=%d lost_models=%d lost_ranks=%d morale_tests=%d spell_morale_tests=%d morale_log_lines=%d melee_lines=%d land_delta_lines=%d differences=%d refusals=%d core_runs=%d opener=%d open_prompt=%s summary=%s" % [
+	printerr("RESULT head=%s seed=%d epoch=%d rounds=%d activations_started=%d activations_done=%d turns_or_pivots=%d turns_in_place=%d charges=%d charges_core=%d lost_models=%d lost_ranks=%d morale_tests=%d spell_morale_tests=%d morale_log_lines=%d melee_lines=%d land_delta_lines=%d differences=%d refusals=%d core_runs=%d opener=%d open_prompt=%s summary=%s" % [
 		_head, _seed, AiActRecorder.rules_epoch, _round(), _activations_started, _activations_done,
-		_pivots, _charges, charges_core, _lost_models, _lost_ranks, _morale_rolls,
+		_pivots, _turns, _charges, charges_core, _lost_models, _lost_ranks, _morale_rolls,
 		_spell_morale_rolls, _log.filter(func(t: String) -> bool: return t.to_lower().contains("morale")).size(), _melee_lines,
 		_land_delta_lines, _diff_rows.size(), refusals, runs, opener, str(CoreActivation.result_pending(_main)), summary.replace("\n", " | ")])
 	if not _diff_rows.is_empty():
@@ -1408,6 +1421,8 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	assert_str(summary).override_failure_message("no scored summary appeared").is_not_empty()
 	assert_int(_sides_activated.size()).override_failure_message("both seats did not activate").is_equal(2)
 	assert_int(_pivots).override_failure_message("no pivot occurred").is_greater(0)
+	if _seed == 20261240:
+		assert_int(_turns).override_failure_message("no turn in place occurred on the fixed seed").is_greater(0)
 	assert_int(_charges).override_failure_message("no charge occurred").is_greater(0)
 	assert_int(_melee_lines).override_failure_message("no melee occurred").is_greater(0)
 	assert_bool(CoreActivation.result_pending(_main)).override_failure_message("a prompt was left open").is_false()

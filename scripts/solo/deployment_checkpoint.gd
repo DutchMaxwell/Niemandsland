@@ -3,10 +3,10 @@ extends RefCounted
 ## state already sends a partner (`main._build_coop_room_state`), plus what only the table that runs the computer needs:
 ## its queue of units still to drop. That queue goes into the file only, never to a partner.
 
-const _OWN := ["human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
+const _OWN := ["seed", "dice", "human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
 const _RESUMABLE := ["main", "scout", "done"]   # placing, or waiting for the shared start; an earlier question is asked again
 ## What a file may carry for a guide key, by the kind of value (numbers come back from JSON as floats).
-const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "winner_is_ai": true, "human_turn": true,
+const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "seed": 0.0, "dice": [], "winner_is_ai": true, "human_turn": true,
 	"human_out": true, "aura_picks": true, "step": 0.0, "phase_i": 0.0, "phase_left": 0.0, "phase_done": 0.0,
 	"closes": {}, "human_placed": {}, "phase_placed": {}, "human_scouts": [], "human_scout_ids": [], "phases": []}
 
@@ -17,8 +17,11 @@ var lost := false   # the loaded file cannot say where the guide stood: Start Ga
 func capture(main: Node) -> Variant:
 	if lost:
 		return null   # a save made from that table says no more than the file did
-	if not main.opr_army_manager.is_deployment_phase() or main._solo_deploy_fsm.is_empty():
+	if not main.opr_army_manager.is_deployment_phase():
 		return {}
+	if main._solo_deploy_fsm.is_empty():   # no guide: two players without a computer still answer Re-Deployment
+		var answers: Array = main._redeploy_setup.snapshot()
+		return {"redeploy": answers} if main.solo_ai_slots.is_empty() and not answers.is_empty() else {}
 	if main.solo_controller == null:
 		return null
 	var room: Dictionary = main._build_coop_room_state()
@@ -46,12 +49,21 @@ func capture(main: Node) -> Variant:
 ## `saved` = the loaded file's entry: null = the file is older than the entry, {} = no guide was running.
 func restore(main: Node, saved: Variant) -> void:
 	lost = false
-	if main.solo_ai_slots.is_empty() or not main.opr_army_manager.is_deployment_phase() or not main._turn_is_host():
+	if not main.opr_army_manager.is_deployment_phase() or not main._turn_is_host():
+		return
+	if main.solo_ai_slots.is_empty():   # no computer: only answers saved without a guide. A guide counts them by side, not by player
+		var answers: Variant = saved.get("redeploy") if saved is Dictionary and not saved.has("deploy_fsm") else null
+		if answers is Array and _sound_answers(answers):
+			main._redeploy_setup.restore(answers)
 		return
 	if saved is Dictionary and (saved as Dictionary).is_empty():
 		return
 	var entry: Dictionary = saved if saved is Dictionary and _sound(saved) else {}
 	var guide: Dictionary = (entry.get("deploy_fsm", {}) as Dictionary).duplicate(true)
+	guide.erase("aura_picks")   # an open card is a state of the screen: `aura_picks_fixed` on the units says what is picked
+	if str(guide.get("phase", "")) == "side" and guide.has("winner_is_ai") and guide.has("seed") and guide.has("dice"):
+		_go_on_after_the_roll_off(main, guide)
+		return
 	# Units left to drop and no queue: an earlier save of this kind. The set-up is started again.
 	if not str(guide.get("phase", "")) in _RESUMABLE or not guide.has("winner_is_ai") \
 			or int(entry.get("computer_left", 1)) > 0 and (entry.get("queue", {}) as Dictionary).is_empty():
@@ -77,9 +89,7 @@ func restore(main: Node, saved: Variant) -> void:
 	main._redeploy_setup.restore(entry.get("redeploy", []) as Array)
 	var sc: SoloController = main.solo_controller
 	sc._redeploy_done = bool(entry.get("redeploy_done", false))
-	sc._deploy_objectives = []   # the markers of the loaded map, as the guide's start reads them
-	for o: Vector3 in (main.terrain_overlay.get_objectives() if main.terrain_overlay != null else []):
-		sc._deploy_objectives.append(Vector2(o.x, o.z))
+	sc._deploy_objectives = _markers_of(main)
 	sc._deploy_zone_of = {}
 	sc._deploy_zone_shapes_of = {}
 	for unit_id: String in entry["zones"]:
@@ -97,6 +107,22 @@ func restore(main: Node, saved: Variant) -> void:
 	if str(guide["phase"]) != "done":
 		main._solo_deploy_show_human_turn()
 	main.sync_scout_phase_overlay()
+
+
+## Nothing is placed yet. The table stands as the file holds it (markers, zone colours, roles, a side already taken) and
+## the guide goes on from the roll-off's winner: nothing is laid out or decided again.
+func _go_on_after_the_roll_off(main: Node, guide: Dictionary) -> void:
+	main._ensure_solo_controller()
+	main._solo_deploy_fsm = guide.merged({"objectives": _markers_of(main), "w": main.table.table_size.x * 0.3048,
+		"d": main.table.table_size.y * 0.3048, "outcome": []}, true)
+	main._coop_bump_deploy_step(true)
+	main._solo_after_roll_off()
+
+
+## The markers that stand on the loaded table, on the plane.
+func _markers_of(main: Node) -> Array:
+	var standing: Array = main.terrain_overlay.get_objectives() if main.terrain_overlay != null else []
+	return standing.map(func(o: Vector3) -> Vector2: return Vector2(o.x, o.z))
 
 
 ## A phased mission: neither the file nor the table keeps the open phase's gates and its drawn zone.
@@ -131,6 +157,8 @@ func _sound(entry: Dictionary) -> bool:
 			and entry.get("computer_left") is float and entry.get("zones") is Dictionary and entry.get("shapes") is Dictionary
 			and _sound_queue(entry.get("queue", {}))):   # no queue: an earlier save, good when nobody is left
 		return false
+	if guide.has("dice") and not _numbers(guide["dice"], 2):
+		return false
 	for key: String in guide:
 		if not _KINDS.has(key) or typeof(guide[key]) != typeof(_KINDS[key]):
 			return false
@@ -138,10 +166,15 @@ func _sound(entry: Dictionary) -> bool:
 	if guide.has("phases") and not (guide.get("phase_i") is float and int(guide["phase_i"]) >= 0 \
 			and int(guide["phase_i"]) < phases.size() and phases.all(_phase_row)):
 		return false
-	return (entry["redeploy"] as Array).all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float) \
+	return _sound_answers(entry["redeploy"]) \
 		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
 		and (entry["zones"] as Dictionary).values().all(func(z: Variant) -> bool: return _numbers(z, 0) or _numbers(z, 4)) \
 		and (entry["shapes"] as Dictionary).values().all(_shape)
+
+
+## Re-Deployment answers: [player, unit] pairs.
+func _sound_answers(answers: Array) -> bool:
+	return answers.all(func(a: Variant) -> bool: return a is Array and a.size() == 2 and a[0] is float)
 
 
 ## A phase row as the mission data writes it: role, share, zone style, and gates where the phase has its own.

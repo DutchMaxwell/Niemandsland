@@ -22,7 +22,14 @@ signal ground_lift_changed(lift_m: float)
 var _default_texture: Texture2D = null
 var _battlemap_biome := ""    # the biome whose battlemap is on the table ("" = the fallback surface)
 var _battlemap_loading := ""  # the biome whose battlemap is being fetched right now
+var _ground_nr := 0           # counts the applied grounds: an answer to an older one settles and clears nothing
+var _settled := false         # what the chosen biome gets is on the table: its battlemap, or the bundled surface for good
 var _battlemap_jobs: Array[Dictionary] = []  # battlemap image work on the worker pool (see _start_battlemap_job)
+## The battlemap of the last table, by its cached file: the next table on the same ground (a new game, a load) wears it
+## without the ~2.3 s of image work. One is kept (about 60 MB); a table that stands shares it.
+static var _kept_battlemap := {}   # file path -> Texture2D
+## Holds the bundled surface between two tables (about 17 MB): with nobody holding it, each new table loaded it again in ~105 ms.
+static var _kept_surface: Texture2D = null
 
 ## Detail noise is biome-independent — generated ONCE and reused. NoiseTexture2D
 ## fills in on a background thread; regenerating it per material rebuild (twice per
@@ -193,7 +200,8 @@ func _build_ground_material() -> Material:
 ## Load the bundled fallback surface into _default_texture (used until/unless a biome
 ## battlemap is cached from R2).
 func _load_fallback_texture() -> void:
-	_default_texture = load(default_texture_path) if ResourceLoader.exists(default_texture_path) else null
+	_kept_surface = load(default_texture_path) if ResourceLoader.exists(default_texture_path) else null
+	_default_texture = _kept_surface
 
 
 ## Switch the play-surface biome and resolve its battlemap (async, from R2 + cache).
@@ -230,30 +238,54 @@ func get_biomes() -> Array:
 ## The bundled fallback stays visible while the download and the image work run / if the
 ## biome is unavailable (e.g. before the first R2 publish).
 func _apply_biome(biome_name: String) -> void:
+	_settled = false
+	_ground_nr += 1
+	var nr := _ground_nr
 	mesh_instance.material_override = _build_ground_material()  # show fallback immediately
 	if not is_instance_valid(_biome_library):
-		battlemap_settled.emit(biome_name, false)
+		_settle(false)
 		return
 	_battlemap_loading = biome_name
 	var path: String = await _biome_library.ensure_biome(biome_name)
-	if biome != biome_name or path.is_empty():
-		if _battlemap_loading == biome_name:
-			_battlemap_loading = ""
-		if biome == biome_name:
-			battlemap_settled.emit(biome_name, false)   # not available: the bundled surface stays
-		return  # selection changed during the download / not available yet — keep the current surface
-	_start_battlemap_job(biome_name, path)
+	if nr != _ground_nr:
+		return  # a ground was applied again during the download: that one's answer counts
+	if path.is_empty():
+		_settle(false)   # not available (yet)
+		return
+	_start_battlemap_job(nr, biome_name, path)
+
+
+## What the chosen biome gets is there. The last ground stays until then; with no battlemap to come it gives way to the bundled surface.
+func _settle(applied: bool) -> void:
+	_settled = true
+	_battlemap_loading = ""
+	if not applied and _battlemap_biome != "" and _battlemap_biome != biome:
+		_battlemap_biome = ""
+		_load_fallback_texture()
+		mesh_instance.material_override = _build_ground_material()
+	battlemap_settled.emit(biome, applied)
+
+
+## Whether the ground of the biome chosen now is final: its battlemap is worn, or none will come.
+func ground_settled() -> bool:
+	return _settled
 
 
 ## The image work of a delivered battlemap (decode + scale + convert + mipmaps) took ~2.3 s in ONE
 ## main-thread frame: a 2.3-2.8 s freeze after every table load. It runs on the worker pool; _process
 ## collects it and only the texture upload stays on the main thread. No await holds the job, so a table
 ## freed mid-decode leaks nothing. Outside the tree (unit tests) the result is collected at once.
-func _start_battlemap_job(biome_name: String, path: String) -> void:
-	var job := {"biome": biome_name, "out": [null], "started": Time.get_ticks_msec()}
-	job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, "battlemap " + biome_name)
+## The battlemap the last table wore needs no task. It is collected by _process all the same: whoever listens for
+## battlemap_settled connects after the table's _ready.
+func _start_battlemap_job(nr: int, biome_name: String, path: String) -> void:
+	var job := {"nr": nr, "biome": biome_name, "path": path, "map": _kept_battlemap.get(path), "out": [null], "started": Time.get_ticks_msec()}
+	if job.map == null:
+		job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, "battlemap " + biome_name)
 	_battlemap_jobs.append(job)
-	_collect_battlemaps(not is_inside_tree())
+	if is_inside_tree():
+		set_process(true)
+	else:
+		_collect_battlemaps(true)
 
 
 func _process(_delta: float) -> void:
@@ -262,29 +294,37 @@ func _process(_delta: float) -> void:
 
 func _collect_battlemaps(wait: bool) -> void:
 	for job in _battlemap_jobs.duplicate():
-		if not wait and not WorkerThreadPool.is_task_completed(job.task):
+		if job.has("task") and not wait and not WorkerThreadPool.is_task_completed(job.task):
 			continue
-		WorkerThreadPool.wait_for_task_completion(job.task)
 		_battlemap_jobs.erase(job)
-		print("TABLE battlemap %s prepared off the main thread in %d ms" % [job.biome, Time.get_ticks_msec() - job.started])
-		if _battlemap_loading == job.biome:
-			_battlemap_loading = ""
-		if biome != job.biome:
-			continue  # selection changed meanwhile (stale)
-		if job.out[0] == null:
-			battlemap_settled.emit(job.biome, false)   # the file was unreadable
+		_end_battlemap_job(job)
+		if job.nr != _ground_nr:
+			continue  # a ground was applied again meanwhile (stale)
+		if job.map == null:
+			_settle(false)   # the file was unreadable
 			continue
-		_default_texture = ImageTexture.create_from_image(job.out[0])   # the upload stays on the main thread
+		_default_texture = job.map
 		_battlemap_biome = job.biome
 		mesh_instance.material_override = _build_ground_material()
-		battlemap_settled.emit(job.biome, true)
+		_settle(true)
 	set_process(not _battlemap_jobs.is_empty())
+
+
+## Waits for the job's worker task, if it has one. The map of the ground applied last is kept for the next table.
+func _end_battlemap_job(job: Dictionary) -> void:
+	if not job.has("task"):
+		return
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	print("TABLE battlemap %s prepared off the main thread in %d ms" % [job.biome, Time.get_ticks_msec() - job.started])
+	if job.nr == _ground_nr and job.out[0] != null:
+		job.map = ImageTexture.create_from_image(job.out[0])   # the upload stays on the main thread
+		_kept_battlemap = {job.path: job.map}
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		for job in _battlemap_jobs:   # every worker task is waited for, even when the table goes mid-decode
-			WorkerThreadPool.wait_for_task_completion(job.task)
+			_end_battlemap_job(job)
 
 
 ## Battlemaps are delivered very large (up to ~7.5k px); cap the GPU texture at this

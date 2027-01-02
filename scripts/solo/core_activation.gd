@@ -71,10 +71,10 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 
 ## One owner's live roster in army order. No board capture. A missing ID, reserve or cargo link
 ## makes the whole set unsuitable for the core's on-table activation query.
-static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dictionary:
+static func activation_pool(army: OPRArmyManager, units: Array) -> Dictionary:
 	var ids := PackedStringArray()
 	var rows := PackedInt64Array()
-	for u in units:
+	for u: GameUnit in units:
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
@@ -1352,7 +1352,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			var kind := str(r.get("kind", ""))
 			var count := int(r.get("faces", 0))
 			var target := int(r.get("target", 1))
-			var faces: Array = []
+			var faces: Variant
 			if kind == "effect_hits":
 				var dice := "2D3" if count == 2 else "D6+1"
 				faces = await main._solo_tray_roll(count, target, label, "attack",
@@ -1360,7 +1360,8 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+			if faces == null: continue   # a gone table: the loop's head says the cut line
+			if faces.is_empty():
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
@@ -1489,7 +1490,7 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
 	var out: Array = push_pick["out"]
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	for ring in push_pick.get("rings", []):
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
@@ -1601,7 +1602,7 @@ static func _placed(main, out: Array, stood: Dictionary) -> bool:
 			main.answer_stands(stood, since)
 			replace_pick = {})
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
-		await main.get_tree().process_frame
+		await PromptCard.next_frame(main)
 	if not is_instance_valid(main) or not main.is_inside_tree():   # the table is gone, and the drag with it
 		return false
 	main._solo_owner_cancel.erase(key)
@@ -1926,6 +1927,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
 	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "teleport_space":
+			landed.merge({"who": e.get("who", []), "ends": {}}, true)
 		if str((e as Dictionary).get("t", "")) != "intent":
 			continue
 		landed["move_kind"] = int(e.get("kind", -1))
@@ -1979,7 +1982,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			else:
 				main._log_rule_event(BattleLog.Category.GENERAL, line + ("its round is over"
 					if main.opr_army_manager.current_round != round_no else "its activation is over"))
-			main._solo_stage_end()
+			main._solo_stage_end(int((cx.get("cur", {}) as Dictionary).get("stage", -1)))
 			return {"step": "cancelled"}
 		var inputs := transcript
 		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
@@ -2010,20 +2013,20 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		for i in range(printed, lines.size()):
 			if i == cast_over and not cx.is_empty() and not bool(cx.get("closed", false)):
 				await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
-				if _table_gone(main, table_no):
+				if _table_gone(main, table_no, cx.get("cur", {})):
 					return {"step": "cancelled"}
 				await _cast_close(main, cx)
-				if _table_gone(main, table_no):
+				if _table_gone(main, table_no, cx.get("cur", {})):
 					return {"step": "cancelled"}
 			var line: Dictionary = lines[i]
 			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line, str(casters[i]) if i < casters.size() else "", start_models, landed)
-				if _table_gone(main, table_no):
+				if _table_gone(main, table_no, cx.get("cur", {})):
 					return {"step": "cancelled"}
 			if on_line.is_valid():
 				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
-				if _table_gone(main, table_no):
+				if _table_gone(main, table_no, cx.get("cur", {})):
 					return {"step": "cancelled"}
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
 			var log_text := str(line["text"]).replace("{cite}",
@@ -2041,10 +2044,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		if cast_over == lines.size() and not cx.is_empty() and not bool(cx.get("closed", false)):
 			await land_step(main, unit, (r.get("landings", []) as Array).slice(0, maxi(0, cast_landings)), start_models, landed)
-			if _table_gone(main, table_no):
+			if _table_gone(main, table_no, cx.get("cur", {})):
 				return {"step": "cancelled"}
 			await _cast_close(main, cx)
-			if _table_gone(main, table_no):
+			if _table_gone(main, table_no, cx.get("cur", {})):
 				return {"step": "cancelled"}
 		if not cx.is_empty() and bool(cx.get("closed", false)):
 			_cast_leg_end(main, cx)   # the core's cast mark: the leg's `pre` block is written before anything after the casts lands
@@ -2062,7 +2065,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl
 		if _tables == table_no:
 			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
-		if _table_gone(main, table_no): return {"step": "cancelled"}   # a Split unit waited for its place, and said so
+		if _table_gone(main, table_no, cx.get("cur", {})): return {"step": "cancelled"}   # a Split unit waited for its place, and said so
 		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
 		if str(r["step"]) == "refused" and int(r["index"]) - transcript.size() in range(picks.size()):
 			main._log_rule_event(BattleLog.Category.COMBAT, "%s - the nearest enemy is spotted" % str(r["reason"]), ai)
@@ -2100,6 +2103,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
+				if _table_gone(main, table_no, cx["cur"]):
+					return {"step": "cancelled"}   # no foe question on the new table
 			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
 			words.merge(retry.get(id, {}))
 			retry.erase(id)
@@ -2157,6 +2162,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				regroup(main, unit, landed["moved_self"])   # 27c-3 (D-27c Q3): an AI unit always takes the core placer
 			if not cx.is_empty():
 				await _cast_finish(main, cx)
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}   # the old table's delta is not landed on the new one
 			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
@@ -2177,6 +2184,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["step"]) != "need_roll":
 			if not cx.is_empty():
 				await _cast_finish(main, cx)
+				if _table_gone(main, table_no):
+					return {"step": "cancelled"}
 				_cast_leg_end(main, cx)
 			if beat.is_valid():
 				await beat.call(str(r["step"]), r, [])
@@ -2202,6 +2211,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if kind == "cast" and not cx.is_empty():
 			_name_cast_caster(cx, r)
 			await _cast_throw(main, cx)
+			if _table_gone(main, table_no, cx["cur"]):
+				return {"step": "cancelled"}   # no cast die on the new table
 		if known == null and kind == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
@@ -2230,9 +2241,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
 		if kind == "cast" and not cx.is_empty():
 			main._cast_on_faces = func(f: Array) -> void: _cast_thrown(main, cx, r, f, true)
-		var faces: Array = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
+		var faces: Variant = known if known != null else await main._owner_roll(roller, int(r["faces"]), int(r["target"]), tray_kind, purpose,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind}, AttackRecord.seat_of(resume, roller, kind))
 		main._cast_on_faces = Callable()
+		if faces == null:   # its table is gone: no failure, no seal, and the stage may hold another card by now
+			main._solo_leg = leg_before
+			_say_cut(main, unit)
+			return {"step": "cancelled"}
 		replies.append([asked, faces])
 		stood = replies.size()
 		main._solo_leg = leg_before
@@ -2325,11 +2340,33 @@ static func cast_context(main, report: Dictionary, volley: Callable = Callable()
 		"token": token}
 
 
-## A landing or a show waited while the table was replaced (a load, Clear Table): the stage ends here and the action is cancelled.
-static func _table_gone(main, table_no: int) -> bool:
+## The cast whose show runs on the table (rings, line, toast, stage card): a table change sweeps it at once.
+static var _cast_show: Dictionary = {}
+
+
+## The table was replaced (load, Clear Table): the running cast's show leaves with it here - rings, line, toast, card and
+## the wait behind the card - so nothing of it holds or shows on the new table.
+static func sweep_cast_show(main) -> void:
+	var cur: Dictionary = _cast_show
+	_cast_show = {}
+	if main == null:
+		return
+	if not cur.is_empty():
+		main._solo_clear_announce(cur.get("announce", []))
+		main._solo_hide_toast_gen(int(cur.get("toast", 0)))
+	main._solo_stage_abort()
+
+
+## A landing or a show waited while the table was replaced (a load, Clear Table): the cast on the stage (its announce rings, line
+## and toast) is swept and the stage ends here; the action is cancelled.
+static func _table_gone(main, table_no: int, cur := {}) -> bool:
 	if _tables == table_no:
 		return false
-	main._solo_stage_end()
+	var announce: Array = (cur as Dictionary).get("announce", [])
+	if not announce.is_empty():
+		main._solo_clear_announce(announce)
+	main._solo_hide_toast_gen(int((cur as Dictionary).get("toast", 0)))   # only this cast's own toast, never a newer notice
+	main._solo_stage_end(int(cur.get("stage", 0)))   # only this cast's own activation: a newer one stays
 	return true
 
 
@@ -2364,6 +2401,8 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 	if not cur.is_empty() and bool(cur.get("result", false)) and not bool(cur.get("roll_card", false)):
 		cur["roll_card"] = true
 		await main._solo_stage_phase("Cast roll")
+		if _table_gone(main, int(cx.get("table", _tables)), cur):
+			return
 	if rule != "cast" and rule != "spell":
 		if not cur.is_empty():
 			var wound := CAST_WOUND_LINE.search(text)   # the spell damage's landed wounds, for the outcome toast
@@ -2392,19 +2431,20 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		var step_landings: Array = cx.get("step_landings", [])
 		var share: int = int(cx.get("step_cast_landings", -1))   # no mark (share < 0): the reply stops at the next cast's cast die, so its landings are only those of casts already resolved
 		await land_step(main, unit, step_landings if share < 0 else step_landings.slice(0, share), start_models, landed)
-		if _table_gone(main, int(cx.get("table", _tables))):
+		if _table_gone(main, int(cx.get("table", _tables)), cur):
 			return   # the table was replaced while the landing waited: no _cast_finish and no next caster
 		await _cast_finish(main, cx)
 		cur = {}
 	if cur.is_empty():
-		if idx < 0:
+		if idx < 0 or _tables != int(cx.get("table", _tables)):   # no next caster's stage on a replaced table
 			return
 		taken.append(idx)
 		cx["began"] = true
 		cur = {"idx": idx, "announce": [], "seal": 0, "rolled": false, "success": false, "hits": {}, "wounds": {}, "before": {}}
 		cx["cur"] = cur
+		_cast_show = cur
 		var c: Dictionary = casts[idx]
-		main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
+		cur["stage"] = main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
 	if is_result:
 		cur["result"] = true
 	elif text.contains(" fizzles ") and text.contains("no target remains"):
@@ -2450,6 +2490,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var entry: Dictionary = c.get("spell", {})
 	cur["announce"] = main._solo_show_attack_announce(c.get("caster_unit", c["caster"]), targets[0], "casts %s at" % name, false)
+	cur["toast"] = main._solo_toast_gen
 	cur["seal"] = main._vfx_seal_begin(c["caster"], entry, entry.get("effect", {}), name)
 	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
 
@@ -2594,25 +2635,38 @@ static func _cast_activation_runs(main, cx: Dictionary, unit: GameUnit) -> bool:
 ## `land_cast_effect`: the table's own lines and token) and its "Effect" card, then the outcome toast and the stage's end.
 ## A fizzle closes after its "Cast" card, as the table's does.
 static func _cast_finish(main, cx: Dictionary) -> void:
+	var shown: Dictionary = cx["cur"]
+	await _cast_finish_show(main, cx)
+	if is_same(_cast_show, shown): _cast_show = {}
+
+
+static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var cur: Dictionary = cx["cur"]
 	if cur.is_empty():
 		return
 	cx["cur"] = {}
+	var table_no := int(cx.get("table", _tables))
 	var c: Dictionary = (cx["casts"] as Array)[int(cur["idx"])]
 	var name := str(c.get("name", "?"))
 	var caster: GameUnit = c["caster"]
 	if bool(cur.get("fizzle", false)):
 		await main._solo_stage_phase("Cast")
-		main._solo_stage_end()
+		if _table_gone(main, table_no, cur):
+			return
+		main._solo_stage_end(int(cur.get("stage", 0)))
 		return
 	var effect: Dictionary = (c.get("spell", {}) as Dictionary).get("effect", {})
 	var success := bool(cur["success"])
 	if not bool(cur.get("roll_card", false)):
 		await main._solo_stage_phase("Cast roll")
+		if _table_gone(main, table_no, cur):
+			return
 	if not success:
 		main._solo_clear_announce(cur["announce"])
-		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name])
-		main._solo_stage_end()
+		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name], cur)
+		if _table_gone(main, table_no, cur):
+			return
+		main._solo_stage_end(int(cur.get("stage", 0)))
 		return
 	if str(effect.get("kind", "")) != "damage":
 		land_cast_effect(main, cx, int(cur["idx"]))
@@ -2625,11 +2679,17 @@ static func _cast_finish(main, cx: Dictionary) -> void:
 			var lost: int = int((cur["before"] as Dictionary).get((t as GameUnit).unit_id, 0)) - main._solo_combined_alive(t)
 			await main._solo_show_outcome("%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [
 				name, hits, ("" if hits == 1 else "s"), landed, ("" if landed == 1 else "s"), (t as GameUnit).get_name(), lost,
-				("" if lost == 1 else "s")])
+				("" if lost == 1 else "s")], cur)
+			if _table_gone(main, table_no, cur):
+				return
 	await main._solo_stage_phase("Effect")
+	if _table_gone(main, table_no, cur):
+		return
 	main._solo_clear_announce(cur["announce"])
-	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name])
-	main._solo_stage_end()
+	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name], cur)
+	if _table_gone(main, table_no, cur):
+		return
+	main._solo_stage_end(int(cur.get("stage", 0)))
 
 
 ## CC-12a: a hit buff / debuff / other non-damage cast takes effect on the table, once: the table's own announce line,
@@ -2772,8 +2832,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 			var target := int(r.get("target", 5))
 			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
 			var purpose := "Reanimation: %d+ restores models/wounds" % target
-			var faces: Array = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
+			var faces: Variant = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
 				{"label": label, "what": purpose})
+			if faces == null: continue   # a gone table: the loop's head ends it
 			successes = faces.filter(func(f: Variant) -> bool: return DiceRules.is_success(int(f), target, 0)).size()
 			t.append({"t": "faces", "faces": faces})
 			continue
@@ -3513,6 +3574,7 @@ static var cast_sub_reasons: Array = []
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
 		return false   # nothing planned: no line, no count
+	var table_no := _tables
 	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
 		_casts_tail(main)
 		return true
@@ -3538,6 +3600,7 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if str(probe["step"]) != "refused":
 		r = await drive(main, h, unit, t, true, Callable(), false, Callable(), cast_context(main, report))
 	core.release(h)
+	if _tables != table_no: return true   # the table was replaced while the casts ran: nothing is held or reported on the new one
 	if str(r["step"]) == "done":
 		cast_sub_taken += 1
 		announce(main, unit, null, cast_touched(report))
@@ -4112,7 +4175,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 ## Pick before range checks. A cancelled attack moves nothing. A new declaration starts fresh.
 static func aim_landing(main, unit: GameUnit, target: GameUnit = null) -> void:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if s.is_empty() or not TeleportLanding.may_offer(main, unit): return
+	if s.is_empty() or not TeleportLanding.may_offer(unit): return
 	s.erase("landing")
 	var mode := AiDecision.Action.CHARGE if target else human_shot_mode(main, unit)
 	await TeleportLanding.offer(main, unit, s.transcript + [{"t": "intent", "kind": mode}], s, target)
@@ -4135,10 +4198,18 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 	TeleportLanding.attach(s, t)
 	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
 	target_door_runs += 1
+	return shoot_answer(r)
+
+
+## Shoot-target DOOR answer mapping: `ok`, `shots` and the core's read-only `refusal` detail handed on unchanged;
+## a missing exact replay is the only engine-failure text.
+static func shoot_answer(r: Dictionary) -> Dictionary:
 	if not bool(r.get("exact", false)):
-		return _target_refused(unit, target, "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?"))))
+		return {"ok": false, "refused": "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?")))}
 	var shots: Array = r.get("shots", [])
-	return {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	var out := {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+	if r.has("refusal"): out["refusal"] = r["refusal"]
+	return out
 
 
 static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
@@ -4308,6 +4379,18 @@ static func _taken_off(main, m: ModelInstance, lm: Dictionary, done: Dictionary)
 	return not m.is_alive
 
 
+## Members who are set down each for himself (`who`, `TeleportLanding.space`): the middle of each where the core has stood it, for his mark and
+## the record. Not reckoned from the plan: whoever fell to Dangerous ground before the landing has moved the middle of his unit since. Read once:
+## the rows carry no step, and every other move of an activation that could stand the first member on the chosen spot comes after the jump.
+static func _note_ends(rows: Array, done: Dictionary) -> void:
+	var ends := {}
+	for row: Dictionary in rows:
+		var at := MoveIntent.anchor_of(row.get("moved_to", []))
+		ends[row["unit"]] = Vector2(at.x, at.z)
+	if not ends.is_empty() and done["ends"].is_empty() and ends.keys() == done["who"] and ends.values()[0].distance_to(done.get("teleport_to", Vector2.INF)) < 0.001:
+		done["ends"] = ends
+
+
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
 ## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
 ## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
@@ -4329,6 +4412,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
+			_note_ends(landings.slice(event, event + done.get("who", []).size()), done)
 			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}), fallen)
 			continue
 		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
@@ -4820,11 +4904,13 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
 	if not bool(d.get("teleport_used", false)):
 		return
-	var to: Vector2 = done.get("teleport_to", Vector2.ZERO)
+	var to: Vector2 = done.get("ends", {}).get(gu.unit_id, done.get("teleport_to", Vector2.ZERO))
 	if not done.has("teleport_to"):
 		var c: Vector3 = main.solo_controller.unit_centre(gu)
 		to = Vector2(c.x, c.z)
 	main._solo_stamp_teleport(gu, to)
+	if done.get("who", []).find(gu.unit_id) == 0 and main._solo_is_ai_unit(gu):   # once, and only the computer's activations
+		AiActRecorder.placed_members(main.solo_controller.move_act_seq(), done["who"])
 
 
 ## CC-12a (CC-8c's `buffs_gained`): the buff / debuff effects this activation's casts landed on the unit and left standing
@@ -5393,6 +5479,20 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The open activation of `unit` itself, to ask with `is_same` whether it is still the one: a unit that has begun again has another.
+static func session_of(unit: GameUnit) -> Dictionary:
+	return _sessions.get(unit.unit_id, {})
+
+
+## To ask after a wait: whether the activation that `unit` is in now is still the open one. Without one (a table played by hand) its table and its
+## round are asked.
+static func still_acts(main, unit: GameUnit) -> Callable:
+	var began := session_of(unit)
+	var now := func() -> Array: return [main._table_generation, main.opr_army_manager.current_round]
+	var then: Array = now.call()
+	return func() -> bool: return now.call() == then if began.is_empty() else is_same(began, session_of(unit))
+
+
 ## The unit that acts when `unit` does: a joined Hero has no activation of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so its
 ## card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
 static func acting(unit: GameUnit) -> GameUnit:
@@ -5407,9 +5507,20 @@ static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
-static func set_cast_pending(unit: GameUnit, pending: bool) -> void:
-	if _sessions.has(unit.unit_id):
-		_sessions[unit.unit_id]["casting"] = pending
+static func set_cast_pending(unit: GameUnit, pending: bool, token := 0) -> int:
+	if not _sessions.has(unit.unit_id):
+		return 0
+	if pending:
+		_cast_flag_seq += 1
+		token = _cast_flag_seq
+	elif token > 0 and int(_sessions[unit.unit_id].get("casting", 0)) != token:
+		return 0   # the flag now belongs to a newer cast of the same unit id: leave it
+	_sessions[unit.unit_id]["casting"] = token if pending else false
+	return token
+
+
+## The token of the human cast whose flag is up (0 = none).
+static var _cast_flag_seq := 0
 
 
 static func cast_pending(main, unit: GameUnit) -> bool:
@@ -7632,6 +7743,11 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
+	sc.last_move_budget_in = 0.0
+	sc.last_move_climb_in = 0.0
+	sc.last_dangerous_dice = 0
+	sc.last_dangerous_unstable_unit = null
+	sc.last_move_toll_note = ""
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:
@@ -7900,6 +8016,12 @@ static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
 	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
+
+
+## [method quick_shot] for one enemy among many in a search: of the target the core gets only its records, so an enemy without any is the very
+## question asked with no target. `bare` is that answer, asked once by the caller.
+static func quick_shot_among(unit: GameUnit, target: GameUnit, bare: bool) -> bool:
+	return bare if _unit_records(target).is_empty() else quick_shot(unit, target)
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
@@ -9121,6 +9243,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 static func reset_all(main) -> void:
 	_release_ring_board()
 	_tables += 1
+	sweep_cast_show(main)
 	_follow_ups = 0
 	_cast_token_live = 0
 	ActionReservation.reset()
@@ -9147,7 +9270,10 @@ static func reset_all(main) -> void:
 	if main != null and not replace_pick.is_empty() and main.object_manager.is_inside_tree():   # not when the whole table leaves
 		main.object_manager.put_down(true)
 	replace_pick.clear()
-	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
+	if main != null and main.get("_leaving_tree") == true:
+		push_pick = {}   # the rings leave with the table, no answer to deliver
+	else:
+		skip_push_pick()   # a live reset lets the waiter remove its rings
 	last_target = null
 	_fixes_due.clear()
 	_put_right.clear()
@@ -9343,7 +9469,7 @@ static func cast_touched(report: Dictionary) -> Array:
 
 
 ## Step 49 (N6 b): the RESULT of an activation on `units`, equal on both tables when they agree. Per unit (sorted by
-## unit_id): id, Activated, Shaken, and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
+## unit_id): id, Activated, [Shaken, Fatigued], and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
 ## its X and Z in whole millimetres (positions travel as exact floats). A regiment unit's row carries two more elements
 ## after the models: its tray's yaw wrapped into one turn (0 <= yaw < 360000) in whole milli-degrees and the regiment's
 ## frontage; loose units keep the four-element row. Not in it: the height (each table probes its own surface) and a dead
@@ -9361,7 +9487,7 @@ static func rows(units: Array) -> Array:
 			if m.is_alive and m.node != null and is_instance_valid(m.node):
 				at = [roundi(m.node.global_position.x * 1000.0), roundi(m.node.global_position.z * 1000.0)]
 			ms.append([m.model_index, m.wounds_current, m.is_alive, at])
-		var row: Array = [gu.unit_id, gu.is_activated, gu.is_shaken, ms]
+		var row: Array = [gu.unit_id, gu.is_activated, [gu.is_shaken, gu.is_fatigued], ms]
 		var reg := _regiment_of(gu)
 		if reg != null and is_instance_valid(reg.tray):
 			row.append(_yaw_mdeg(reg.tray.rotation.y))
@@ -9557,7 +9683,7 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## Step 52 (O10, O13 (b)): another table reported a mismatch on an activation THIS table ran, with its rows. Push exactly
 ## what differs through today's paths - a wound frame per model whose wounds or life differ, one move and one rotation
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
-## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
+## the yaw or frontage differs (or a member moved or was lost), the Shaken or Fatigued marker that differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
 ## O15 (5) line and ONE re-check (retry 1), all to the reporter alone. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
@@ -9603,12 +9729,16 @@ static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from
 			var tr := _model_row(their[3], int(mr[0]))
 			if tr.is_empty() or mr.slice(1, 3) != tr.slice(1, 3):
 				nm.broadcast_model_wounds(m)
+				poses = true   # who hears of a loss closes the ranks of the block: the places as they stand here follow
 			if mr[3] != null and not near(mr[3], null if tr.is_empty() else tr[3]) and m.node.has_meta("network_id"):
 				moves.append_array([int(m.node.get_meta("network_id")), m.node.global_position.x,
 					m.node.global_position.y, m.node.global_position.z])
 				turns.append_array([int(m.node.get_meta("network_id")), m.node.rotation.y])
-		if their[2] != gu.is_shaken:
+		var marks: Array = their[2] if their[2] is Array and their[2].size() == 2 else [null, null]   # a unit unknown there has none
+		if marks[0] != gu.is_shaken:
 			nm.broadcast_unit_marker(gu, "ShakenMarker", gu.is_shaken)
+		if marks[1] != gu.is_fatigued:
+			nm.broadcast_unit_marker(gu, "FatiguedMarker", gu.is_fatigued)
 		if their[1] != gu.is_activated:
 			nm.send_command("correct_unit_activated", {"unit": gu.unit_id, "activated": gu.is_activated,
 				"activation_round": gu.activation_round, "round": int(payload["round"])}, from_peer)
@@ -9774,9 +9904,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
 			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		var faces: Variant = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if faces == null: continue   # a gone table: the loop's head says the cut line
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
+		if faces.is_empty():
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -9913,9 +10044,10 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var tgt := int(r["target"])
 		var roller: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner_key", "")), unit)
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
-		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
+		var faces: Variant = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty() and _tables == table_no:
+		if faces == null: continue   # a gone table: the loop's head ends it
+		if faces.is_empty():
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":

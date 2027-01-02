@@ -68,6 +68,11 @@ func press_strip() -> void:
 	_main._solo_deploy_ui_btn1.pressed.emit()
 
 
+## The strip's second button ("Take the other zone" at the side question).
+func press_other() -> void:
+	_main._solo_deploy_ui_btn2.pressed.emit()
+
+
 ## A restored table drops its open aura card; the partner's next frame opens a new one.
 func close_aura_picks() -> void:
 	_main._close_aura_picks()

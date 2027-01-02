@@ -62,16 +62,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Dangerous terrain and Morale.** If your unit loses models to Dangerous terrain during its own move, it takes its Morale Test too early. It tests before the step after shooting or the Dash instead of at the end of its activation. If it fails, it loses its Dash. **0.3.18**
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
-- **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
-- **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission and the sides as drawn, but you may need to roll again and pick roles. If you chose the left or right edge, choose it again after “Start Deployment”.
-  After CONTINUE, use “Start Deployment” for round 1 Growth markers and Rapid Ambush arrivals.
-  “Start Game” skips both, along with any Re-Deployment move you haven’t made yet.
-  It gives you the first turn even if NACHTMAHR won the roll-off.
-  If NACHTMAHR should have gone first, give it a turn before you move anything.
-  Select one of your units, click “Activated” on its card, then click “End activation”.
-  Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
-  This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
-- **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
+- **Deployment saves from 0.3.17 and older.** Such a save does not say where deployment stood. **Start Game** says so and makes the roll-off again.
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
@@ -81,7 +72,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
-- **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places
   until the next move or until you rejoin.

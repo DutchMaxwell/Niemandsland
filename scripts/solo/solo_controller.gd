@@ -407,6 +407,7 @@ var _marker_runners: Dictionary = {}
 ## Ring-buffered at DECISION_LOG_CAP (drop-oldest) so an undrained log never grows unbounded.
 var decision_log: Array = []
 const DECISION_LOG_CAP := 200
+var redeploy_stays: Array = []   # Re-Deployment: what the last answer left where it stands, written when the alternation ends
 
 # === COMMANDER LAYER (AI plausibility Stage 3, Part B) ===============================================
 ## A thin per-round commander (research §3 SCHICHT 1; Killzone full-assignment): EVERY graded AI unit gets
@@ -616,7 +617,7 @@ static func is_passenger(u: GameUnit) -> bool:
 
 ## Not on the table: held in reserve, inside a transport, or still standing on an army tray while in play.
 static func off_field(u: GameUnit) -> bool:
-	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
+	return is_passenger(u) or waits_off_table(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
 
 
 ## True while the battle is in PLAYING phase and every living model of `u` stands on an army tray.
@@ -650,6 +651,13 @@ static func waits_in_reserve(u: GameUnit) -> bool:
 
 static func unit_in_reserve(u: GameUnit) -> bool:
 	return u != null and bool(u.unit_properties.get("ambush_reserve", false))
+
+
+static func waits_off_table(u: GameUnit) -> bool:
+	if u == null:
+		return false
+	var host: GameUnit = u.get_attached_to() if u.is_attached() else u
+	return host != null and bool(host.unit_properties.get("waits_off_table", false))
 
 
 ## Surprise Attack, the first-activation latch (STANDALONE_SWEEP_D 2026-09-14 — the human seat):
@@ -832,12 +840,12 @@ func eligible_ai_units() -> Array:
 	return eligible_units_for(ai_slot)
 
 
-## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides.
-func eligible_units_for(slot: int) -> Array:
+## Eligible (alive, not-yet-activated) units of any player slot — the round-over check reads both sides. `allies`: of its whole side.
+func eligible_units_for(slot: int, allies := false) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
-	var units := army_manager.get_game_units_for_player(slot)
+	var units: Array = _side_units(slot) if allies else army_manager.get_game_units_for_player(slot)
 	var batch := CoreActivation.activation_pool(army_manager, units)
 	if batch.ok:
 		return Array(batch.ids).map(army_manager.get_game_unit_by_id)
@@ -1066,7 +1074,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+	var pool := eligible_units_for(slot, true).filter(func(u: GameUnit) -> bool:   # the turn is the side's: an ally's unit is a friend too
 		var host := u.get_attached_to() as GameUnit
 		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
@@ -1109,7 +1117,7 @@ func coordinate_candidate(bearer: GameUnit, cands: Array = coordinate_candidates
 
 ## Reserve the chosen receiver from the original offer. A forced AI pick bypasses the
 ## section draw and consumes no RNG. A human holds the reply until the receiver acts.
-func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
+func coordinate_hand_off(bearer: GameUnit, offered: Array, unit: GameUnit, ai: bool) -> Dictionary:
 	var ids := PackedInt64Array()
 	for candidate: GameUnit in offered:
 		ids.append(candidate.get_instance_id())
@@ -1120,10 +1128,14 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 	if reservation.hold != 0:
 		reservation.hold = taker.get_instance_id()
 	if reservation.via_coordinate:
-		if ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot)):
+		# Two human opponents send the pick to the host for validation. Against the computer the host alone tells the others: a guest's
+		# word on the pick the host has just agreed to could come after Next Round, and nobody would take that mark away.
+		var guest: bool = network_manager != null and network_manager.follows_a_host()
+		if not guest and (ai or (is_ai_seat.is_valid() and is_ai_seat.call(ai_slot))):
+			_sync_unit_latch(taker, "coordinate_bearer", bearer.unit_id)   # ahead of the mark: no save holds a mark without it
 			_sync_unit_latch(taker, "activated_via_coordinate", true)
 		else:
-			# Two human opponents send the pick to the host for validation.
+			taker.unit_properties["coordinate_bearer"] = bearer.unit_id
 			taker.mark_activated_via_coordinate()
 	if reservation.forced != 0:
 		_peeked_unit = instance_from_id(reservation.forced) as GameUnit
@@ -1411,7 +1423,7 @@ func _fallback_shot_verdicts(rows: Array, sight: Callable, granted: Callable) ->
 	return CoreActivation.rules_core().fallback_shot_eligible(rows, AiActRecorder.rules_epoch, sight, granted)
 
 
-func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
+func best_shoot_target_now(ai_unit: GameUnit, held: bool = true, rushed: bool = false) -> GameUnit:
 	if army_manager == null or is_passenger(ai_unit):
 		return null
 	var weapons := _unit_weapons(ai_unit)
@@ -1452,7 +1464,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 		if not bool(ok[i]):
 			continue
 		var hu := pool[i]
-		if inst_refused.has(hu.unit_id):
+		if inst_refused.has(hu.unit_id) or (rushed and not CoreActivation.quick_shot(ai_unit, hu)):
 			continue
 		var d: float = rows[i]["gap_in"]
 		var them := AiEv.ctx_for(hu, CoreActivation.unit_in_cover(hu, self), CoreActivation.counter_models(hu), _held_now(hu))
@@ -2213,7 +2225,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
 	action = _ai_kite_guard(unit, action, to_obj, to_flank, shoot_range, enemy_dist)
-	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why, quick_shot,
+	var demote := _ai_demote_capped_rush(unit, target_unit, action, do_shoot, action_why,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
 	do_shoot = bool(demote["shoot"])
@@ -2236,7 +2248,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	var charge_own: Dictionary = CoreActivation.charge_band_vs(self, unit, target_unit, bands["reach_own"]).get("charge_own", {}) \
 		if action == AiDecision.Action.CHARGE and bands.has("reach_own") else {}
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
-		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
+		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": demote["quick_shot"],
 		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
 		"source": "ai", "why": action_why})
 	var result := execute_intent(intent, report)
@@ -2468,7 +2480,7 @@ func _ai_mission_overlay(unit: GameUnit, target_unit: GameUnit, dec: Dictionary,
 	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
 	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
 	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
-			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
+			and str(_round_task(unit, _plan_for_round()).get("kind", "")) == "seize" \
 			and obj_dist > OBJECTIVE_CONTROL_IN:
 		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
 		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
@@ -2613,7 +2625,7 @@ func _ai_kite_guard(unit: GameUnit, action: int, to_obj: bool, to_flank: bool,
 ## The AI's dominated-action check: a Rush capped to the Advance distance gains nothing, so a shooter with a
 ## target in range and sight after the capped move advances and shoots instead. {action, shoot, why}.
 func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
-		do_shoot: bool, action_why: String, quick_shot: bool, shoot_range: int, goal: Vector3, goal_dist: float,
+		do_shoot: bool, action_why: String, shoot_range: int, goal: Vector3, goal_dist: float,
 		advance: float, enemy_dist: float) -> Dictionary:
 	# #812 TABLE HALF (GF v3.5.1 p.7): a RUSH whose executable budget is capped to the unit's Advance
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
@@ -2621,6 +2633,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
 	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
 	# To how many inches the corridor holds the Rush, 0 = not at all or no matter.
+	var quick_shot := CoreActivation.quick_shot(unit, target_unit)   # asked of the FINAL target: a plan or the solver may have changed it
 	var held_in: float = CoreActivation.reach_capped(self, unit, [goal], [goal_dist], _walk_start)[0] \
 			if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
 			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN else 0.0
@@ -2635,7 +2648,7 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, action: int,
 			"why": "rush capped to advance distance",
 			"data": {"budget_in": held_in, "advance_in": advance,
 				"target": target_unit.get_name()}})
-	return {"action": action, "shoot": do_shoot, "why": action_why}
+	return {"action": action, "shoot": do_shoot, "why": action_why, "quick_shot": quick_shot}
 
 
 ## A0 (NML-202) — the ONE executor both feeders call: `_act` (source "ai") and the player's
@@ -2663,6 +2676,12 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_walk_start = CoreActivation.start_inches(unit) if _player_move else report.get("bounding_in", 0.0)
 	last_move_budget_own = {}
 	last_charge_close_in = 0
+	var log_from := decision_log.size()
+	last_move_budget_in = 0.0
+	last_move_climb_in = 0.0
+	last_dangerous_dice = 0
+	last_dangerous_unstable_unit = null
+	last_move_toll_note = ""
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2708,23 +2727,6 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	_charge_own = {}
 	_walk_start = 0.0
 	_move_extra = {}
-	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
-	# reach they were shown deserves the reason, not silence. AI intents never source this note
-	# (its own narration already carries these reasons through record_decision).
-	if source == "player" and move_inches > 0.05:
-		var mv: Dictionary = decision_log.back() if not decision_log.is_empty() else {}
-		if str(mv.get("kind", "")) == "move":
-			var mv_data: Dictionary = mv.get("data", {})
-			var why := str(mv.get("why", ""))
-			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
-			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
-			var capped: bool = last_move_budget_in < asked_in - 0.05 \
-				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
-					and achieved_in < last_move_budget_in - 0.05)
-			if capped:
-				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
-	if last_move_toll_note != "":
-		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
 	report["close_in"] = last_charge_close_in
@@ -2751,6 +2753,31 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	# its chain shifted, every other action moved. It is a movement fact; Regroup and Aircraft write their own reports.
 	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
 		PackedVector3Array(chain_positions(unit))))
+	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
+	# reach they were shown deserves the reason, not silence. AI intents never source this note
+	# (its own narration already carries these reasons through record_decision). A move that
+	# stayed put says so; its numbers never come from another action's record.
+	if source == "player" and not bool(report["moved"]) \
+			and (move_inches > 0.05 or action in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
+		_rule_note(report, "Auto: %s stays put" % unit.get_name(), true)
+	elif source == "player" and move_inches > 0.05 and decision_log.size() > log_from:
+		var mv: Dictionary = {}
+		for i in range(decision_log.size() - 1, log_from - 1, -1):
+			if str((decision_log[i] as Dictionary).get("kind", "")) == "move":
+				mv = decision_log[i]
+				break
+		if not mv.is_empty():
+			var mv_data: Dictionary = mv.get("data", {})
+			var why := str(mv.get("why", ""))
+			var achieved_in := float(mv_data.get("achieved_in", last_move_budget_in))
+			var asked_in := float(mv_data.get("marker_band_in", move_inches))   # the core's grant for a marker order
+			var capped: bool = last_move_budget_in < asked_in - 0.05 \
+				or (why in ["difficult cap", "gate-legal shorten", "boxed reposition"] \
+					and achieved_in < last_move_budget_in - 0.05)
+			if capped:
+				_rule_note(report, "Auto: moved %.1f\" of %.1f\" — %s" % [achieved_in, asked_in, why], true)
+	if last_move_toll_note != "":
+		_rule_note(report, last_move_toll_note, true)
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
@@ -2796,7 +2823,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	if fire.retry:
 		# _run_ai_shooting split-fires — each weapon picks its OWN in-range+LOS target — so opening the
 		# can_shoot gate is enough; no need to thread a specific target through.
-		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD) if fire.pick else null
+		var retgt: GameUnit = best_shoot_target_now(unit, action == AiDecision.Action.HOLD, action == AiDecision.Action.RUSH) if fire.pick else null
 		if retgt != null:
 			report["can_shoot"] = true
 			_note_nearest_model_reach(report, unit, retgt, CoreActivation.reach_vs(self, float(shoot_range_in), retgt, unit))
@@ -3615,7 +3642,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, a
 	# NML-210: a unit the ROUND PLANNER sent to a marker is never frozen by the hold — the plan
 	# already priced the volley trade (feasible arrival beats it), and freezing a promised runner
 	# would rebuild the baseline's 82%-short pathology overlay by overlay.
-	var plan_task: Dictionary = _plan_for_round().get(unit.unit_id, {}) if active_difficulty() != null else {}
+	var plan_task := _round_task(unit, _plan_for_round()) if active_difficulty() != null else {}
 	if str(plan_task.get("kind", "")) == "seize":
 		return {}
 	var tier := diff.persistence_tier()
@@ -4161,6 +4188,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	CoreActivation.fill_casters_in_plain(_core_node, plain, state)   # the Caster Group caster the card shows, no stored default
+	AiActRecorder.note_casters(plain)   # the recorded act carries the caster the core uses, also when nobody chose
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -4567,6 +4595,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 
 	# Target + threat lists — every LIVE enemy of THIS unit's side (side-agnostic: both-AI arena defenders
 	# target their own enemies). Aircraft are unshootable-for-free targets but valid firing targets.
+	var bare := CoreActivation.quick_shot(unit, null)   # every enemy without a record of its own answers like this
 	var targets: Array = []
 	var threats: Array = []
 	if army_manager != null:
@@ -4583,7 +4612,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 			var pen: float = CoreActivation.aircraft_cut_in(self, gu, unit, float(AiArchetype.max_range_inches(_unit_weapons(unit)))) if is_aircraft(gu) else 0.0
 			targets.append({"centre": g2,
 				"def_ctx": AiEv.ctx_for(gu, CoreActivation.unit_in_cover(gu, self), CoreActivation.counter_models(gu)),
-				"range_penalty_in": pen})
+				"range_penalty_in": pen, "quick": CoreActivation.quick_shot_among(unit, gu, bare)})
 			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
 	if is_shooter and targets.is_empty():
 		return {}
@@ -4613,12 +4642,15 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		return false
 
 	var naive_goal := obj_pos if to_obj else unit_centre(primary_target)
+	var rush_shot := targets.any(func(t: Dictionary) -> bool: return t["quick"])
+	for t: Dictionary in targets:
+		t["advance_only"] = rush_shot and not bool(t["quick"])
 	var params := {
+		"quick_shot": rush_shot,   # a spot beyond the Advance band may be a shot at all
 		"from": Vector2(centre.x, centre.z),
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
 		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": CoreActivation.quick_shot(unit, primary_target),   # GH #325 spell grant included
 		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
 		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
 		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),
@@ -4741,11 +4773,14 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
 	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
+	var caster_at: GameUnit = _caster_group_bearer_view(unit)
+	if caster_at == null:
+		caster_at = unit
 	for cu: GameUnit in _side_units(pid):
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
-				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), caster_at), "shaken": cu.is_shaken, "params": rule.get("params", {}),
 				"same": (cu.get_attached_to() if cu.is_attached() else cu) == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken := Array(answer.shaken).map(func(i: int): return sources[i])
@@ -5302,7 +5337,10 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
-	var from := unit_centre(caster_unit)
+	var caster_at: GameUnit = _caster_group_bearer_view(caster_unit)
+	if caster_at == null:
+		caster_at = caster_unit
+	var from := unit_centre(caster_at)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
 	var blocked := {}
 	for e in CoreActivation.shaken_spell_lenders(self, slot):
@@ -5324,11 +5362,16 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host
 			var battery := AuraPicks.origin(at, "Spell Accumulator") if is_battery else at
+			var partner_at: GameUnit = at
+			if member.is_caster():
+				var at_bearer: GameUnit = _caster_group_bearer_view(at)
+				if at_bearer != null:
+					partner_at = at_bearer
 			rows.append({"host": host, "unit": member, "id": id,
 				"tokens": int(priced.get(id, member.casts_current)) if owned else 0,
-				"d": MoveIntent.distance_inches(from, unit_centre(at)), "same": host == caster_unit, "at": at, "source": battery,
+				"d": MoveIntent.distance_inches(from, unit_centre(partner_at)), "same": host == caster_unit, "at": partner_at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
-				"gap": CoreActivation.own_base_gap_in(caster_unit, at if member.is_caster() else battery),
+				"gap": CoreActivation.own_base_gap_in(caster_at, partner_at if member.is_caster() else battery),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
@@ -5339,10 +5382,15 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 		if row.battery:
 			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
 				return CoreActivation.own_base_gap_in(row.source, o.at) if o.caster else INF))
-	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
+	var visible := func(i: int) -> bool: return _has_los(caster_at, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
 	return Array(indices).map(func(i: int): return {"unit": rows[i].unit, "tokens": rows[i].tokens, "d": rows[i].d})
+
+
+## The Caster Group's chosen caster alone as a unit view (spell range and reach), or null when none is named.
+func _caster_group_bearer_view(u: GameUnit) -> GameUnit:
+	return CasterGroupPick.bearer_view(u)
 
 
 ## Sum of the ranked targets' EVs (multi-target spells add up — each picked unit takes the effect).
@@ -6228,9 +6276,8 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	# fighter gets none. The null-difficulty path never enters and keeps
 	# the official greedy byte-identically.
 	if activating_unit != null and active_difficulty() != null:
-		var tasks := _plan_for_round()
-		if tasks.has(activating_unit.unit_id):
-			var task: Dictionary = tasks[activating_unit.unit_id]
+		var task := _round_task(activating_unit, _plan_for_round())
+		if not task.is_empty():
 			if str(task.get("kind", "")) == "seize":
 				var mi: int = int(task.get("marker", -1))
 				if mi >= 0 and mi < arr.size():
@@ -6294,6 +6341,15 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 ## NML-210 — per-(round, side) plan cache: the global assignment is built ONCE per round per acting
 ## side and re-read by every activation (the seize branch above re-validates arrivals live).
 var _round_plans := {}
+
+
+## A plan made before the squad fell names the squad. A later plan names the surviving Hero.
+static func _round_task(unit: GameUnit, tasks: Dictionary) -> Dictionary:
+	if tasks.has(unit.unit_id):
+		return tasks[unit.unit_id]
+	var host := unit.get_attached_to() as GameUnit
+	return tasks.get(host.unit_id, {}) if host != null and host.get_alive_count() == 0 else {}
+
 
 ## Build (or fetch) the acting side's round plan. Explainable by construction: the plan line lands
 ## as an "AI [plan]" record → battle log (rules-must-log).
@@ -7498,6 +7554,7 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+	redeploy_stays.clear()   # before the early return: a new deployment never inherits a pending line
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -7561,6 +7618,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_reserve.append(gu0)
 		elif gu0 != null:
 			gu0.unit_properties["ambush_reserve"] = false
+			gu0.unit_properties.erase("waits_off_table")
 	ambush_reserve = kept_reserve
 	for rid in drawn.get("reserved", PackedInt64Array()):
 		var ru: GameUnit = all_units[int(rid)]
@@ -7758,6 +7816,9 @@ func _deploy_place_id(id: int) -> GameUnit:
 	else:
 		_deploy_zone_of[unit] = Rect2(contain[0], contain[1], contain[2], contain[3])
 		_deploy_zone_shapes_of[unit] = _deploy_zone_shapes if bool(res["contain_shaped"]) else []
+	var lacking := VanguardPlacement.lacking(unit)
+	if not lacking.is_empty():   # the computer moves a joined unit only as one
+		vanguard_notes.append("%s: %s stays where it was deployed (no %s on %s)" % [VanguardPlacement._rule(unit), unit.get_name(), VanguardPlacement._rule(unit), lacking])
 	if bool(res["vanguard_note"]):
 		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
@@ -7813,7 +7874,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 	var kind := deploy_unit_kind(unit)
 	var enemy_bases := bases_of_slot(human_slot)
 	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
-			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"], "place_in_in": kind["place_in_in"],
+			"ignores_terrain": kind["ignores_terrain"], "vanguard": kind["vanguard"] and not VanguardPlacement.movers(unit).has(false), "place_in_in": kind["place_in_in"],
 			"regiment": _is_regiment(unit), "skirmish": kind["skirmish"],
 			"facing_rad": _deploy_facing_rad(unit, first), "block": _deploy_block_of(unit)},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
@@ -7880,7 +7941,7 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	for u in army_manager.get_all_game_units():
 		var unit := u as GameUnit
 		var ms: Array = _moving_models(unit) if unit != null and unit.get_alive_count() > 0 else []
-		if ms.is_empty() or (unit.has_method("is_attached") and unit.is_attached()):
+		if ms.is_empty() or waits_off_table(unit) or (unit.has_method("is_attached") and unit.is_attached()):
 			continue   # an attached hero's models ride in its host's rows
 		var c := unit_centre(unit)
 		if unit_in_reserve(unit) or absf(c.x) > half.x or absf(c.z) > half.y:
@@ -8103,6 +8164,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
 	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
 	var by_key := {}
+	var own := {}   # the asking side's units
 	var rows: Array = []
 	var core: Object = ClassDB.instantiate("NmlCore")
 	for u in army_manager.get_all_game_units():
@@ -8117,10 +8179,10 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z],
+		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z], "at": ms.map(func(m: ModelInstance) -> Array: return [m.node.global_position.x, m.node.global_position.z]),
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
-			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
+			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit), "shapes": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else [],
 			"re_deploy": int(facts["hero_index"]) >= 0 and ai_slots.has(pid),
 			"max_units": int(facts["max_units"]) if int(facts["hero_index"]) >= 0 else 2,
 			"re_deployed": done.has(unit.unit_id)}
@@ -8129,6 +8191,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
 		rows.append(row)
 		by_key[unit.unit_id] = unit
+		if side == first_side: own[unit.unit_id] = true
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
@@ -8140,12 +8203,16 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 	if res.is_empty():
 		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))
 		return out
+	redeploy_stays.clear()   # "stays" is a word about the end: a later call of the alternation may still move that unit
 	for e in res["events"]:
 		var ev := e as Dictionary
 		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
-		record_decision({"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
-			"rule": str(ev["rule"]), "candidates": [],
-			"chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}})
+		var rec := {"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
+			"rule": str(ev["rule"]), "candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}}
+		if limit < 0 or not bool(ev["stays"]):
+			record_decision(rec)
+		elif own.has(str(ev["unit"])):   # a side says this of its own units only; the other side's turn brings its own
+			redeploy_stays.append(rec)
 	for r in res["re_placed"]:
 		var rp := r as Dictionary
 		var unit := by_key[str(rp["key"])] as GameUnit
@@ -8174,8 +8241,8 @@ static func deploy_unit_kind(gu: GameUnit) -> Dictionary:
 
 
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
-static func _vanguard_note(unit: GameUnit) -> String:
-	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
+static func _vanguard_note(bearer: GameUnit, unit: GameUnit = null) -> String:
+	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(bearer, "Vanguard"), (unit if unit != null else bearer).get_name()]
 
 
 ## Hit & Run (army-book, grill round 2 cut C — 3.6.1: once per round a model may move up to 3" after
@@ -8239,9 +8306,6 @@ var last_hit_and_run_note: String = ""
 const TELEPORT_EV_MARGIN := 0.5   # the fixed "may" margin: take the reposition only when the
 #                                   best scored landing beats staying by at least this much
 
-static func teleport_cap_in(rule: String, rush: bool) -> float:
-	return CoreActivation.rules_core().teleport_cap_in(rule, rush)
-
 ## PURE: the fixed probe set (design §3) around the post-move centre, every probe clamped to the
 ## cap circle: toward the nearest objective, away from the nearest threat, and (into cover) the
 ## first cap-circle bearing whose terrain gives cover. Probe 0 is "stay" — the margin scores
@@ -8261,31 +8325,29 @@ static func teleport_candidates(from: Vector2, cap_m: float, objective: Vector2,
 				break
 	return out
 
-## Live clearance geometry for `Input::TeleportSpace` around `unit`'s current centre.
-func teleport_space_for(unit: GameUnit) -> Dictionary:
-	var centre := unit_centre(unit)
-	return {"t": "teleport_space", "from": Vector2(centre.x, centre.z),
-		"radius": _deploy_footprint_radius(unit), "walls": _rest_walls().duplicate(true),
-		"discs": _spacing_zones_world(unit, null)}
+## Live clearance geometry for `Input::TeleportSpace` around the middle of who goes in an activation of `mode`.
+func teleport_space_for(unit: GameUnit, mode := AiDecision.Action.HOLD) -> Dictionary:
+	var goes: Array = TeleportLanding.party(unit, mode).goes
+	return TeleportLanding.space(self, unit, goes, unit if goes.is_empty() else goes[0])
 
 
 ## The policy probe (design §3, decisions 1-3): EV-score the candidate set with the SAME
 ## move-EV terms the position solver ranks by (AiPosition._evaluate — shot EV, cover, exposure,
 ## objective pull) and take the best only when it beats STAYING by TELEPORT_EV_MARGIN.
 ## Refusals are NAMED (rules-must-log). Returns {rule, used, why} (+ "to": Vector2 metres).
-func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
-	var rule := CoreActivation.teleport_rule_name(unit)
+func teleport_decision(unit: GameUnit, mode: int) -> Dictionary:
+	var who_goes := TeleportLanding.party(unit, mode)
+	var rule: String = who_goes.rule
 	if rule.is_empty():
 		return {"rule": "", "used": false, "why": "no Teleport/Ethereal name on the unit"}
-	if bool(unit.unit_properties.get("teleport_used_this_activation", false)):
+	if who_goes.spent:
 		return {"rule": rule, "used": false, "why": "latch set — once per activation"}
-	var cap_in := teleport_cap_in(rule, rush)
+	var cap_in: float = who_goes.cap_in
 	var cap_m := cap_in * INCHES_TO_METERS
-	var centre := unit_centre(unit)
-	var from := Vector2(centre.x, centre.z)
+	var centre := unit_centre(unit if who_goes.goes.is_empty() else who_goes.goes[0])
+	var space := teleport_space_for(unit, mode)
+	var from: Vector2 = space.from
 	var yy := centre.y
-	var own_r := _deploy_footprint_radius(unit)
-	var discs := _spacing_zones_world(unit, null)
 	var cover_at := func(pt: Vector2) -> bool:
 		return terrain_type_at.is_valid() \
 			and TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
@@ -8310,10 +8372,13 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	var stay: Dictionary = ev_at.call(from)
 	var best_score := float(stay["ev"]) + float(stay["loc"]) + TELEPORT_EV_MARGIN
 	var best := {}
-	var points := PackedVector2Array(teleport_candidates(from, cap_m, obj2, obj2 != Vector2.INF,
-			thr, thr != Vector2.INF, cover_at))
-	var walls := _rest_walls()
-	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, own_r, walls, discs, _table_half_extents(),
+	# Where somebody stays the unit has to stand together afterwards. At full reach it mostly does not, so shorter steps are asked too.
+	var together := func(pt: Vector2) -> bool: return who_goes.stays.is_empty() or _together_after(unit, who_goes.goes, pt - from)
+	var points := PackedVector2Array()
+	for part: float in ([1.0] if who_goes.stays.is_empty() else [1.0, 0.75, 0.5, 0.25]):
+		points.append_array(PackedVector2Array(teleport_candidates(from, cap_m * part, obj2, obj2 != Vector2.INF,
+			thr, thr != Vector2.INF, func(pt: Vector2) -> bool: return cover_at.call(pt) and together.call(pt))))
+	var clear: Array = CoreActivation.rules_core().rest_spots_legal(points, yy, space.radius, space.walls, space.discs, _table_half_extents(),
 		terrain_type_at)
 	for i in points.size():
 		var pt := points[i]
@@ -8322,13 +8387,20 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 		if i >= clear.size() or not clear[i]:
 			continue
 		var e: Dictionary = ev_at.call(pt)
-		if float(e["ev"]) + float(e["loc"]) > best_score:
+		if float(e["ev"]) + float(e["loc"]) > best_score and together.call(pt):
 			best_score = float(e["ev"]) + float(e["loc"])
 			best = e
 	if best.is_empty():
 		return {"rule": rule, "used": false, "why": "no legal landing beats staying by the fixed margin"}
-	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met",
-		"space": {"t": "teleport_space", "from": from, "radius": own_r, "walls": walls.duplicate(true), "discs": discs}}
+	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met", "space": space}
+
+
+## Whether `unit` stands together once `goes` are set down `by` (world metres) further.
+func _together_after(unit: GameUnit, goes: Array, by: Vector2) -> bool:
+	var at := {}
+	for m: ModelInstance in TeleportLanding.movers(self, unit, goes):
+		at[m] = m.node.global_position + Vector3(by.x, 0.0, by.y)
+	return CoreActivation.unit_together_at(self, unit, at)
 
 
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================
@@ -8566,13 +8638,10 @@ func ambush_reserve_ready(round_number: int) -> int:
 	return n
 
 
-## How many of the HUMAN's held reserves could arrive in `round_number` (same gate, other side).
-func human_reserve_ready(round_number: int) -> int:
-	var n := 0
-	for u in human_reserve_units():
-		if may_arrive_this_round(u as GameUnit, round_number):
-			n += 1
-	return n
+## The players' held units that could arrive in `round_number` (same gate, every seat that `is_ai` does not name).
+func human_reserve_ready(round_number: int, is_ai: Callable) -> Array:
+	return army_manager.get_all_game_units().filter(func(gu: GameUnit) -> bool:
+		return not is_ai.call(gu) and not unit_gone(gu) and unit_in_reserve(gu) and may_arrive_this_round(gu, round_number))
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------
@@ -8794,6 +8863,7 @@ func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, rad
 		occupied.append({"pos": spot, "radius": radius})
 	AuraPicks.settle()   # a fallen aura's picks are decided while this one is still off the table
 	unit.unit_properties["ambush_reserve"] = false
+	unit.unit_properties.erase("waits_off_table")
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
 	# last round, so the arrival stamp (the seize lock, Infiltrating / Ambushing bonuses) and the spent return date ride the wire.
 	_sync_unit_latch(unit, "ambush_arrived_round", round_no)

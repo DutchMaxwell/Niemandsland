@@ -8,6 +8,7 @@ const DeployFacade := preload("res://test/support/coop_deploy_facade.gd")
 const WayIn := preload("res://test/support/coop_wayin_facade.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
 const Sides := preload("res://test/support/deployment_sides_facade.gd")
+const Redeploy := preload("res://test/support/redeploy_facade.gd")
 const PRACTICE := "res://assets/tutorial/tutorial_army_p%d.json"
 const SAVE := "user://resumed_coop_guide_test.nml"
 const INCH := 0.0254
@@ -433,6 +434,103 @@ func test_a_coop_guide_saved_between_two_drops_goes_on() -> void:
 	assert_str(wire).contains("coop_room_state")
 	for word: String in ['"queue"', '"setup"', "scout_queue", '"occupied"']:
 		assert_str(wire).override_failure_message("%s went over the wire" % word).not_contains(word)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## The host saves with the edge taken and the aura picks open, or confirmed and not yet closed: after the load both tables show
+## that edge and the edited markers, and the guest is never left waiting for picks that are made.
+func test_a_coop_guide_loaded_at_the_aura_picks_shows_both_the_same_edge_and_markers(confirmed: bool, test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	(hmain.opr_army_manager.get_game_units_for_player(1)[0] as GameUnit).unit_properties.merge(
+		{"special_rules": [RULE], "faction_folder": "dwarf_guilds", "game_system": "gff"}, true)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": false, "dice": [5, 2]}, true)
+	Sides.flip_zone_colours(hmain, true)   # the players took the other zone
+	RollOff.new(hmain).begin_side(true)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_object(hmain.get_node_or_null("AuraPickPanel")).override_failure_message("fixture: no aura panel").is_not_null()
+	var editor: Control = hmain.map_layout_editor
+	hmain.map_layout_btn.pressed.emit()
+	editor.clear_objectives_and_history()
+	editor._add_objective(Vector2(20, 20))
+	editor._on_close_pressed()
+	await E2EBoot.settle(get_tree(), 4)
+	var markers: Array = hmain.terrain_overlay.get_objectives()
+	var flipped: bool = hmain.terrain_overlay.deployment_colors_flipped
+	var edge := SoloController.ai_deploy_edge
+	if confirmed:
+		_aura_press(hmain, "Confirm")
+		await E2EBoot.settle(get_tree(), 4)
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	DeployFacade.set_deploy_fsm(gmain, {})   # the guest was away
+	var fresh := await _fresh_host(pair["gnet"])
+	SoloController.ai_deploy_edge = ""
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	Sides.push_state_to(fresh, 42)
+	await E2EBoot.settle(get_tree(), 6)
+	assert_str(SoloController.ai_deploy_edge).is_equal(edge)
+	for main: Node in [fresh, gmain]:
+		assert_array(main.terrain_overlay.get_objectives()).is_equal(markers)
+		assert_bool(main.terrain_overlay.deployment_colors_flipped).is_equal(flipped)
+	if confirmed:
+		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the picks are made").is_null()
+		assert_object(DeployFacade.deploy_panel_button(gmain, "Unit placed")).override_failure_message(
+			"the guest's buttons: %s" % RollOff.new(gmain).strip_text()).is_not_null()
+		assert_str(var_to_str(_tables.back()["net"].sent)).override_failure_message("a waiting prompt after the load").not_contains(
+			"Waiting for the aura picks")
+	else:
+		assert_object(fresh.get_node_or_null("AuraPickPanel")).override_failure_message("the host's open picks").is_not_null()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## A co-op guide counts the answers by side. With a person on the computer's seat the loaded table is no co-op any more and
+## the same numbers would mean seats: the answers are not taken over, the questions are asked again.
+func test_a_coop_guides_answers_are_not_taken_over_with_a_person_on_the_computers_seat() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	for main: Node in [hmain, gmain]:
+		main.solo_ai_slots = {3: true}
+		main.solo_coop_table = true
+	hmain.table.setup_table(Vector2(6, 4))
+	for seat: Array in [[1, 1], [2, 1], [3, 2]]:
+		await _army(hmain, seat[0], seat[1])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.start_deploy_pressed(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	DeployFacade.deploy_fsm(hmain).merge({"phase": "side", "winner_is_ai": true}, true)
+	await RollOff.new(hmain).begin_side(true)
+	await E2EBoot.settle(get_tree(), 6)
+	var moved: GameUnit = hmain.opr_army_manager.get_game_units_for_player(2)[0]
+	Redeploy.set_answers(hmain, [[1, moved.unit_id]])   # the players' side has used one
+	assert_int(hmain.save_manager.save_game(SAVE)).is_equal(OK)
+
+	var fresh := await _fresh_host(pair["gnet"])
+	var net: WiredNet = _tables.back()["net"]
+	net.connected_peers = [42, 43]
+	net.peer_to_slot[43] = 3
+	net.slot_to_peer[3] = 43
+	await SoloHarness.load_file(fresh, SAVE)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_dict(fresh.solo_ai_slots).override_failure_message("fixture: a person holds seat 3").is_empty()
+	assert_array(Redeploy.answers(fresh)).is_empty()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 

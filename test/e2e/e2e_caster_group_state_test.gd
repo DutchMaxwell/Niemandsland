@@ -17,6 +17,7 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	CasterGroupPick.finish(null)
 
 
 func _place(m: ModelInstance, x_in: float, z_in := 0.0) -> void:
@@ -183,3 +184,114 @@ func test_a_guest_disconnect_after_the_die_keeps_the_lock_on_both_tables() -> vo
 	group.unit_properties = GameUnit.from_dict(row).unit_properties
 	assert_array(group.caster_group_pick()).override_failure_message(
 		"the returning guest keeps the host's bearer").is_equal([0, true])
+
+
+func test_an_older_recorded_epoch_names_no_caster_on_the_card() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH - 1)
+	var group := _t.unit("gf", 1, "Cult", 3, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	group.unit_properties.erase("caster_pick")
+	_t.main.save_manager._deserialize_game_state({"current_round": 1, "game_phase": OPRArmyManager.GamePhase.PLAYING,
+		"rules_automation": RulesAutomation.Level.AUTOMATIC})
+	assert_bool(group.unit_properties.has("caster_pick")).override_failure_message(
+		"below epoch 246 the old recorded reading stays").is_false()
+	assert_str(CasterGroupPick.card_line(group)).override_failure_message(
+		"below epoch 246 the card names no caster").is_equal("")
+	assert_int(CasterGroupPick.shown_model(group)).override_failure_message(
+		"below epoch 246 no caster is shown").is_equal(-1)
+
+
+## The second Spell Conduit question (which friendly conduit extends the cast) measures its gap from the bearer.
+func test_the_conduit_question_measures_from_the_bearer() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 20.0)
+	var relay := _t.unit("gf", 1, "Relay", 1, 12, 22.0, 0.0, BLADE, ["Spell Conduit"])
+	relay.unit_properties["faction_folder"] = "blessed_sisters"
+	var solo: SoloController = _t.main.solo_controller
+	group.unit_properties["caster_pick"] = [0, false]
+	assert_bool(solo.caster_conduit(group).has("unit")).override_failure_message(
+		"20 inches from the bearer: the conduit at 22 does not answer").is_false()
+	group.unit_properties["caster_pick"] = [1, false]
+	var answer := solo.caster_conduit(group)
+	assert_int(int(answer.get("mod", 0))).override_failure_message(
+		"2 inches from the bearer: the conduit answers with +1 (%s)" % str(answer)).is_equal(1)
+	assert_object(answer.get("unit")).is_not_null()
+
+
+## Boost partners and interference both ends: the aura reach starts at the bearer of the casting group and at the
+## bearer of a partner group, never at a unit centre.
+func test_the_aura_reach_starts_at_the_bearers_on_both_ends() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 40.0)
+	var partner := _t.unit("gf", 1, "Partner", 1, 12, 30.0, 0.0, BLADE, ["Caster(2)"])
+	partner.initialize_caster_points()
+	var solo: SoloController = _t.main.solo_controller
+	group.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 1, group).has(partner)).override_failure_message(
+		"30 inches from the bearer: the partner does not boost").is_false()
+	group.unit_properties["caster_pick"] = [1, false]
+	assert_bool(_aura_units(solo, 1, group).has(partner)).override_failure_message(
+		"10 inches from the bearer: the partner boosts").is_true()
+	var other := _t.unit("gf", 2, "Other", 2, 1, 0.0, 20.0, BLADE, ["Caster Group"])
+	_place(other.models[0], 0.0, 20.0)
+	_place(other.models[1], 40.0, 20.0)
+	var helper := _t.unit("gf", 2, "Helper", 2, 1, 30.0, 20.0, BLADE, ["Caster Group"])
+	_place(helper.models[0], 30.0, 20.0)
+	_place(helper.models[1], 60.0, 20.0)
+	other.initialize_caster_points()
+	helper.initialize_caster_points()
+	other.unit_properties["caster_pick"] = [1, false]
+	helper.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"10 inches bearer to bearer: the interfering helper answers").is_true()
+	helper.unit_properties["caster_pick"] = [1, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"20 inches from the helper's bearer (5 from its centre): the helper does not answer").is_false()
+	other.unit_properties["caster_pick"] = [0, false]
+	helper.unit_properties["caster_pick"] = [0, false]
+	assert_bool(_aura_units(solo, 2, other).has(helper)).override_failure_message(
+		"30 inches from the interfering bearer (10 from its centre): the helper does not answer").is_false()
+
+
+func _aura_units(solo: SoloController, slot: int, caster: GameUnit) -> Array:
+	return solo._aura_casters(slot, caster, null).map(func(r: Dictionary) -> GameUnit: return r["unit"])
+
+
+## A helper whose locked caster fell answers with the first living model, the same model the core's capture fills:
+## its three models at 60 / 30 / 40 inches, the casting model at 40, so the helper is out of reach and lends nothing.
+func test_a_helper_whose_locked_caster_fell_boosts_from_the_first_living_model() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(EPOCH)
+	var group := _t.unit("gf", 1, "Cult", 2, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(group.models[0], 0.0)
+	_place(group.models[1], 40.0)
+	group.unit_properties["caster_pick"] = [1, false]
+	group.initialize_caster_points()
+	var helper := _t.unit("gf", 1, "Helper", 3, 1, 0.0, 0.0, BLADE, ["Caster Group"])
+	_place(helper.models[0], 60.0)
+	_place(helper.models[1], 30.0)
+	_place(helper.models[2], 40.0)
+	helper.unit_properties["faction_folder"] = "robot_legions"
+	helper.initialize_caster_points()
+	helper.casts_current = 2
+	helper.unit_properties["caster_pick"] = [2, true]
+	(helper.models[2] as ModelInstance).is_alive = false
+	var solo: SoloController = _t.main.solo_controller
+	assert_bool(helper.caster_group_committed()).is_true()
+	assert_object(CasterGroupPick.bearer_model(helper)).override_failure_message(
+		"the one place names the first living model (model 1 at 60), not the fallen locked model 3").is_equal(helper.models[0])
+	assert_int(CasterGroupPick.bearer_slot(helper)).override_failure_message(
+		"the captured row hands the core slot 0, the same answer core_activation fills").is_equal(0)
+	assert_bool(_aura_units(solo, 1, group).has(helper)).override_failure_message(
+		"20 inches from the first living model: the helper is refused on the table and in the core").is_false()
+	(helper.models[0] as ModelInstance).is_alive = false
+	assert_object(CasterGroupPick.bearer_model(helper)).override_failure_message(
+		"model 1 dead too: the one place names model 2 at 30").is_equal(helper.models[1])
+	assert_bool(_aura_units(solo, 1, group).has(helper)).override_failure_message(
+		"10 inches from the next living model: the helper answers").is_true()
