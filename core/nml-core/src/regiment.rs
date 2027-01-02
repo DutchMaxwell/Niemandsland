@@ -712,6 +712,21 @@ impl<'a> RangePair<'a> {
     }
 }
 
+/// What a marker measures to in a block and in a Hero of one from `PENDING_EPOCH_REGIMENT_MARKER_CONTROL`: the facing, width and depth
+/// (metres) of the unit's real bases. `None`: round bases.
+pub(crate) fn marker_bases(state: &State, u: usize, epoch: u32) -> Option<[f64; 3]> {
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_MARKER_CONTROL) { return None; }
+    let (yaw, (w, d)) = (base_yaw(state, u, epoch)?, base_m(state, u));
+    Some([yaw, w, d])
+}
+
+/// The gap in inches from a marker's centre `at` to the nearest of unit `u`'s `marker_bases`, `None` where it has round ones.
+pub(crate) fn marker_gap_in(state: &State, u: usize, at: [f64; 3], epoch: u32) -> Option<f64> {
+    let [yaw, ..] = marker_bases(state, u, epoch)?;
+    let point = Member { pos: &[at], radii: &[], fallback: 0.0, half: [0.0; 2], axis: [1.0, 0.0], outer: 0.0 };
+    Some(RangePair(Member::new(state, u, &state.positions[u], Some(yaw)), point).gap_in(|_, _| true))
+}
+
 pub(crate) fn inches(m: f64) -> f64 {
     let n = m / crate::IN2M;
     if (n - n.round()).abs() < 1e-12 { n.round() } else { n }
