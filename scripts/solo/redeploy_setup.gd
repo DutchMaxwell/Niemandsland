@@ -271,6 +271,65 @@ func _coop_changed(main: Node, prev_unit: String) -> void:
 	_coop_expire_undo(main, prev_unit)
 
 
+## The question's line for the guided strip: `text` for a table that waits, `own_text` for the seat on turn.
+func coop_prompt(main: Node) -> Dictionary:
+	var seat := int(_coop.get("seat", 0))
+	if seat <= 0:
+		return {}
+	var gu := main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit
+	var own := ("%s is chosen. Move it now, then press Ready." % gu.get_name()) if gu != null \
+		else "%s: your turn — drag one unit and press Ready, or Pass." % CARD
+	return {"redeploy_seat": seat, "text": "%s: waiting for P%d." % [CARD, seat], "own_text": own}
+
+
+## True = a drag of `objs` has to choose the unit first: a question is open and they are not this seat's unit in hand.
+func coop_needs_pick(main: Node, objs: Array) -> bool:
+	var seat := int(_coop.get("seat", 0))
+	if seat <= 0 or not main._online_ai_room():
+		return false
+	var units := _coop_units_in(main, objs)
+	if units.is_empty():
+		return false
+	return not (units.size() == 1 and (units[0] as GameUnit).unit_id == str(_coop.get("unit", "")) and seat == main._deploy_local_press_seat())
+
+
+## The drag that chooses: the host keeps where the unit stood, and a unit chosen before goes back there first. False = no drag.
+func coop_pick(main: Node, objs: Array) -> bool:
+	var why := coop_refusal(main, objs)
+	if not why.is_empty():
+		main._solo_show_toast(why)
+		return false
+	if int(_coop.get("seat", 0)) <= 0 or not main._turn_is_host():   # the press outlived its question: nothing to choose
+		return false
+	var gu: GameUnit = _coop_units_in(main, objs)[0]
+	var om: Node = main.object_manager
+	var ps := _coop_pieces(gu)
+	if ps.is_empty() or is_instance_valid(RegimentTray.walking_charge) or ps.values().any(om.piece_in_motion):
+		return false
+	var prev_uid := str(_coop.get("unit", ""))
+	if not prev_uid.is_empty():
+		var prev_ps := _coop_pieces(main.opr_army_manager.game_units.get(prev_uid) as GameUnit)
+		for n in prev_ps.values():
+			om.finish_lowering(n)
+		if prev_ps.values().any(om.piece_in_motion):
+			return false
+		if not _coop_back(main):
+			main._solo_show_toast("%s: %s cannot go back, its old place is taken. Press Ready or Pass." % [CARD, main.opr_army_manager.game_units[prev_uid].get_name()])
+			return false
+	var start := {}
+	for k: String in ps:
+		var n: Node3D = ps[k]
+		var r: Array = om.read_at_rest(func() -> Array: return [n.global_position, n.rotation.y])
+		start[k] = [r[0].x, r[0].y, r[0].z, r[1]]
+	_coop["unit"] = gu.unit_id
+	_coop["start"] = start
+	_coop["from"] = (gu.unit_properties.get(main._vanguard.FROM, []) as Array).duplicate(true)   # a drop moves its Vanguard origin
+	_coop_expire_undo(main, prev_uid, gu.unit_id)
+	main._sync_coop_redeploy_panel()
+	main._broadcast_coop_room_state()
+	return true
+
+
 ## Online co-op with a question open: only the seat asked moves, and only the unit in its hand ("" = nothing against it).
 func coop_refusal(main: Node, objs: Array, need_chosen := false) -> String:
 	var seat := int(_coop.get("seat", 0))
@@ -318,17 +377,50 @@ func _coop_pieces(gu: GameUnit) -> Dictionary:
 	return out
 
 
+## The unit in hand goes back to where it stood, on every table. False = that place is taken now, and nothing moves.
+func _coop_back(main: Node) -> bool:
+	if not _coop_sound(main):
+		return true
+	var gu := main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit
+	var ps := _coop_pieces(gu)
+	var stood := {}
+	for k: String in ps:
+		var r: Array = _coop["start"][k]
+		stood[ps[k]] = [Vector3(r[0], r[1], r[2]), float(r[3])]
+	if _coop_place_taken(main, gu, stood):
+		return false
+	main.object_manager.put_back(stood, true, true)
+	var from: Array = _coop.get("from", [])
+	main._sync_unit_property(gu, main._vanguard.FROM, null if from.is_empty() else from.duplicate(true))
+	return true
+
+
+## The judge of a drop (`DeployRest`), asked while the unit stands on its old place for a moment.
+func _coop_place_taken(main: Node, gu: GameUnit, stood: Dictionary) -> bool:
+	var now := {}
+	for n: Node3D in stood:
+		now[n] = [n.global_position, n.rotation.y]
+	main.object_manager.put_back(stood)   # this table only: nothing is sent, and nothing is drawn in between
+	var bad := DeployRest.breaks(main, gu.get_alive_models_with_attached())
+	main.object_manager.put_back(now)
+	return gu.get_alive_models_with_attached().any(func(m: ModelInstance) -> bool: return bad.has(m))
+
+
 ## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.
 func _coop_sound(main: Node) -> bool:
 	if _coop.is_empty():
 		return false
 	var uid := str(_coop.get("unit", ""))
-	var ps := _coop_pieces(main.opr_army_manager.game_units.get(uid) as GameUnit)
+	var gu := main.opr_army_manager.game_units.get(uid) as GameUnit
+	var ps := _coop_pieces(gu)
+	var from: Variant = _coop.get("from", [])
 	var st: Variant = _coop.get("start")
 	var ok: bool = not uid.is_empty() and st is Dictionary and not ps.is_empty() and (st as Dictionary).size() == ps.size() \
 		and ps.keys().all(func(k: String) -> bool:
 			var r: Variant = (st as Dictionary).get(k)
-			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int))
+			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int)) \
+		and int(gu.unit_properties.get("player_id", 0)) == int(_coop.get("seat", 0)) \
+		and from is Array and (from as Array).all(func(p: Variant) -> bool: return p is Array and (p as Array).size() == 2 and (p as Array).all(func(v: Variant) -> bool: return v is float or v is int))
 	if not ok:
 		_coop["unit"] = ""
 		_coop["start"] = {}

@@ -96,6 +96,22 @@ static func select_objects(main: Node, objs: Array) -> void:
 		main.object_manager._add_to_selection(o)
 
 
+static func capture_checkpoint(main: Node) -> Variant:
+	return main._checkpoint.capture(main)
+
+
+static func restore_checkpoint(main: Node, saved: Variant) -> void:
+	main._checkpoint.restore(main, saved)
+
+
+static func checkpoint_lost(main: Node) -> bool:
+	return bool(main._checkpoint.lost)
+
+
+static func deploy_strip_text(main: Node) -> String:
+	return main._solo_deploy_ui_label.text if main._solo_deploy_ui_label != null and main._solo_deploy_ui != null and main._solo_deploy_ui.visible else ""
+
+
 ## The host's room state as a host without the question sends it, delivered to `guest`.
 static func deliver_room_without_question(host: Node, guest: Node) -> void:
 	var state: Dictionary = host._build_coop_room_state()
