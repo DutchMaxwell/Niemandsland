@@ -382,6 +382,7 @@ var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
 var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
 const DEPLOY_ALL_SEATS := -1                 # one-screen deployment only: scan every human army explicitly
 var _solo_deploy_fsm: Dictionary = {}        # click-driven deployment machine (side/main/scout/done — maintainer flow 2026-07-23)
+var _solo_ambush_deferred: bool = false      # Ambush automatic markers wait for the roll-off's defender at 270
 var _solo_deploy_ui: CanvasLayer = null      # the deployment hand-over panel (label + up to two buttons)
 var _solo_deploy_ui_label: Label = null
 var _solo_deploy_ui_panel: PanelContainer = null   # the draggable panel itself (community #159)
@@ -3443,12 +3444,14 @@ func _solo_defender_places_markers() -> void:
 ## Draw the core layout once and give both the overlay and the editor the same positions.
 ## `ai_slots`: the slots whose markers follow the Solo & Co-op procedure; `placer`: single-placer slot (0 = alternating).
 ## The core lays markers for two sides: a seat of a co-op table becomes its side here.
-func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = [], placer: int = 0) -> Dictionary:
+func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Array = [], placer: int = 0,
+		forced_first: int = 0) -> Dictionary:
 	var board := _deploy_board_in()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), board)
 	var stamp := core_objectives_generate(solo_controller._core_node_ready(), layout_seed, mission, style,
 		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x, board.x, board.y, ai_slots.map(side_for_slot),
-		AiActRecorder.rules_epoch, side_for_slot(placer), GeneratedBoard.tiers(generated_board()))
+		AiActRecorder.rules_epoch, side_for_slot(placer), GeneratedBoard.tiers(generated_board()),
+		0 if forced_first <= 0 else side_for_slot(forced_first))
 	for line in stamp.get("log", PackedStringArray()):
 		_log_rule_event(BattleLog.Category.GENERAL, TeamSides.in_words(str(line), is_coop_table()), true)
 	var world: Array = []
@@ -3465,11 +3468,12 @@ func _solo_place_core_layout(mission: Dictionary, layout_seed: int, ai_slots: Ar
 ## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept, log} (`log`: one line per AI marker or moved spot).
 static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
 		cells: Dictionary, n: int, table_w_in: float, table_d_in: float, ai_slots: Array = [],
-		rules_epoch: int = 0, placer: int = 0, board: Dictionary = {}) -> Dictionary:
+		rules_epoch: int = 0, placer: int = 0, board: Dictionary = {}, forced_first: int = 0) -> Dictionary:
 	var grid := GeneratedBoard.marker_grid(cells)
 	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
 	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
-		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer, "board": board}))
+		"n": n, "table_in": [table_w_in, table_d_in], "ai_slots": ai_slots, "rules_epoch": rules_epoch, "placer": placer,
+		"board": board, "forced_first": forced_first}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
@@ -5846,6 +5850,7 @@ func _solo_total_rounds() -> int:
 
 
 func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
+	_solo_ambush_deferred = false
 	# D-MISSIONS: the recorder learns the table's choice BEFORE the early
 	# return — an empty choice RESETS the stamp (the fresh-file contract
 	# closes on every game end; the next game must not inherit this one).
@@ -5859,9 +5864,10 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 	var mmeta: Array = SoloController.marker_metadata(mk)
 	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary), mmeta)
 	if terrain_overlay != null and table != null:
+		_solo_ambush_deferred = _solo_mission_id == "ambush" and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_MARKER_SPOTS and str(mk.get("placement", "")) == "alternate" and terrain_overlay.get_objectives().is_empty()
 		# Every alternating mission (not Smash & Grab, whose defender places them all) gets the core layout, but only on
 		# an untouched table: markers a human already placed stay, and nothing is drawn over them.
-		if str(mk.get("placement", "")) == "alternate" and str(mk.get("placer", "")) != "defender" \
+		if not _solo_ambush_deferred and str(mk.get("placement", "")) == "alternate" and str(mk.get("placer", "")) != "defender" \
 				and terrain_overlay.get_objectives().is_empty() and map_layout_editor != null and solo_controller != null:
 			# The slots the opponent plays (both in an all-AI game) place by the Solo & Co-op procedure.
 			var ai: Array = solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot]
@@ -5873,7 +5879,7 @@ func _solo_apply_mission_if_chosen(layout_seed: int = 0) -> void:
 				_solo_side_label(int(stamp["first_placer"]))], true)
 		else:
 			var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
-			var resolved: Array = mission_markers(mission, style)
+			var resolved: Array = mission_markers(mission, style, layout_seed)
 			if not resolved.is_empty():
 				_solo_set_mission_markers(resolved)
 	# Maintainer policy (2026-07-19): every applied rule surfaces in the battle log.
@@ -5898,12 +5904,14 @@ func _solo_set_mission_markers(resolved: Array) -> void:
 
 ## GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement, which moves a marker off
 ## the solid cells of the generated board on the table.
-func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
+func mission_markers(mission: Dictionary, style: Dictionary, layout_seed: int = 0, mission_id: String = "") -> Array:
 	var w: float = table.table_size.x * 12.0
 	var d: float = table.table_size.y * 12.0
 	var mk: Dictionary = mission.get("markers", {})
 	var board := GeneratedBoard.tiers(generated_board())
 	board["rules_epoch"] = AiActRecorder.rules_epoch
+	board["mission"] = mission_id if not mission_id.is_empty() else _solo_mission_id
+	board["seed"] = layout_seed
 	if terrain_overlay != null and map_layout_editor != null:
 		board["grid"] = GeneratedBoard.marker_grid(terrain_overlay.grid_cells)
 		board["n"] = map_layout_editor._calculate_grid_dimensions().x
@@ -5911,6 +5919,11 @@ func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
 		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d, JSON.stringify(board))
 	for line in layout.log:
 		_log_rule_event(BattleLog.Category.GENERAL, line)
+	var owners: PackedInt64Array = layout.get("placed_by", PackedInt64Array())
+	for i in range(mini(owners.size(), SoloController.mission_markers.size())):
+		var meta: Dictionary = SoloController.mission_markers[i]
+		if meta.has("owned_by"):
+			meta["owned_by"] = int(owners[i])
 	return Array(layout.positions)
 
 
@@ -5923,7 +5936,7 @@ func _solo_rotate_mission_markers_for_axis(axis: String) -> void:
 	if placement != "deploy_zone_front" and placement != "deploy_zone_centres" and placement != "quarter_centres":
 		return
 	var style := DeploymentCatalog.front_line_style_for_axis("x", _deploy_board_in())
-	var resolved: Array = mission_markers(mission, style)
+	var resolved: Array = mission_markers(mission, style, int(_solo_deploy_fsm.get("seed", 0)))
 	if resolved.is_empty():
 		return
 	_solo_set_mission_markers(resolved)
@@ -6176,6 +6189,9 @@ func _solo_roles_set(winner_slot: int, winner_role: String) -> void:
 	var dfn: int = int(SoloController.mission_roles["defender"])
 	_log_rule_event(BattleLog.Category.GENERAL, "Roll-off: %s attacks, %s defends" % [
 		_solo_player_label(atk), _solo_player_label(dfn)], true)
+	if _solo_ambush_deferred and solo_controller != null and terrain_overlay != null and table != null and map_layout_editor != null:
+		_solo_ambush_deferred = false
+		_solo_place_core_layout(MissionCatalog.get_mission(_solo_mission_id), int(_solo_deploy_fsm.get("seed", 0)), solo_ai_slots.keys() if not solo_ai_slots.is_empty() else [solo_controller.ai_slot], 0, dfn)
 	_solo_defender_places_markers()
 	_solo_secret_markers_assign()
 	_solo_vip_setup()

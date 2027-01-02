@@ -4643,9 +4643,10 @@ impl NmlCore {
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
         let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
         let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
+        let forced = match int(&q["forced_first"]) { p if p > 0 => Some(p), _ => None };
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
         let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
-            size(1, 48.0), &ai, placer, epoch);
+            size(1, 48.0), &ai, placer, forced, epoch);
         if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
                 .adjust_layout(&mut lay, &ai);
@@ -5072,6 +5073,18 @@ impl NmlCore {
         let data: serde_json::Value = serde_json::from_str(&board_json.to_string()).unwrap_or_default();
         let placement = placement.to_string();
         let epoch = data["rules_epoch"].as_f64().unwrap_or_default() as u32;
+        let mission = data["mission"].as_str().unwrap_or("");
+        let seed = data["seed"].as_i64().unwrap_or(0);
+        let cells = objective_cells(&data);
+        if let Some(lay) = objectives::spots::mission_layout(seed, mission, &style, &cells, &data, w, d, epoch) {
+            let points: Vec<(f64, f64)> = lay.positions.iter().map(|&(x, z)| (x as f64, z as f64)).collect();
+            let mut out = marker_result(points, lay.log);
+            out.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
+            out.set("first_placer", lay.first_placer);
+            out.set("edge_margin_in", lay.edge_margin_in);
+            out.set("layout_seed", lay.layout_seed);
+            return out;
+        }
         let mut log = Vec::new();
         let points = if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             let raw = objectives::marker_positions(&placement, edge_in, &style, w, d);
