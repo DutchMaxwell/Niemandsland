@@ -1026,7 +1026,9 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 			return false
 		CoreActivation.note_commit(main_node, unit, commit)   # one-core P3 step 68 (O16): the unit leaves its transport - Cancel is gone
 	if main_node != null and main_node.has_method("begin_activation"):
-		await main_node.call("begin_activation", unit)
+		var start := {}
+		await main_node.call("begin_activation", unit, start)
+		return not start.has("cut")
 	return true
 
 
