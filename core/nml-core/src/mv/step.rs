@@ -582,6 +582,10 @@ pub fn aircraft_lane(bases: &[crate::combat::ContactBase], delta: V3, half: [f64
     for b in bases {
         let [rx, rz] = match b.foot {
             geom::Footprint::Round(r) => [r, r],
+            geom::Footprint::Rect { sx, sz, yaw } => {
+                let (s, c) = f64::from(yaw).sin_cos();
+                [sx * c.abs() + sz * s.abs(), sx * s.abs() + sz * c.abs()]
+            }
             geom::Footprint::Oval { sx, sz, yaw } => {
                 let (s, c) = f64::from(yaw).sin_cos();
                 [(sx * c).hypot(sz * s), (sx * s).hypot(sz * c)]
