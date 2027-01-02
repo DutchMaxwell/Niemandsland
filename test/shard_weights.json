@@ -689,6 +689,7 @@
 "test/e2e/e2e_save_load_spells_test.gd": 11.2,
 "test/e2e/e2e_scout_phase_overlay_test.gd": 19.0,
 "test/e2e/e2e_scout_practice_test.gd": 8.9,
+"test/e2e/e2e_second_file_behind_a_first_test.gd": 90.0,
 "test/e2e/e2e_second_wind_attacks_test.gd": 44.7,
 "test/e2e/e2e_second_wind_online_shot_test.gd": 3.9,
 "test/e2e/e2e_second_wind_player_test.gd": 146.3,

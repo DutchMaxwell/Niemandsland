@@ -594,6 +594,15 @@ pub(crate) fn rects_hit(rects: &[Obb], state: &State, v: usize, tol_m: f64) -> b
     }
 }
 
+/// How deep (metres) `rects` stand in unit `v`'s models at the worst place: the measure of `rects_hit`, negative when clear.
+pub(crate) fn rects_depth_m(rects: &[Obb], state: &State, v: usize) -> f64 {
+    let max = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::NEG_INFINITY, f64::max);
+    match shapes(state, v) {
+        Shapes::Bases(b) => max(&mut rects.iter().flat_map(|x| b.iter().map(move |y| penetration_m(x, y)))),
+        Shapes::Discs(d) => max(&mut rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| r - obb_disc_gap_m(x, c, 0.0)))),
+    }
+}
+
 /// Our slack (metres) for two bases that only touch, side by side or in passing: positions round through a Godot
 /// Vector3 (f32).
 const TOUCH_M: f64 = 1e-6;

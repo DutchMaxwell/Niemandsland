@@ -49,13 +49,59 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
         [q[0] as f32, q[1] as f32, q[2] as f32], st.radii[v][j], st.shape_at(v, j)) / IN2M
 }
 
+/// Is `u` an AoF: Regiments block or a Hero in one, from the epoch its every move is rigid? Below it the models of a block may still be set
+/// down one by one after a melee, so they are read one by one, against each other too.
+fn in_block(st: &State, u: usize, rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION) && crate::regiment::block(st, host_of(st, u)).is_some()
+}
+
+/// Every rule block `u` breaks where it stands with its joined Heroes, measured from their square and rectangular bases (AoF: Regiments
+/// Advanced Rules v3.6.1, Measuring Distances; the radius of such a base is half its longer side, so a round reading sees overlaps and
+/// gaps that are not there). The kinds of a loose unit, one for each other unit, `model` 0; its models keep their places, so no coherency.
+fn block_illegal(st: &State, t: &Terrain, u: usize, rules_epoch: u32) -> Vec<Illegal> {
+    use crate::regiment::{rects_depth_m, rects_gap_m};
+    let own = crate::regiment::joined(&crate::regiment_move::standing_rects(st, u));
+    let broken = |kind, other: Option<usize>, by_in| Illegal { unit: u, model: 0, kind, other: other.map(|v| (v, 0)), by_in };
+    let airborne = |v: usize| crate::activation::aircraft_passage(st.aircraft[v], rules_epoch);
+    // the exact gap is dear: who stands clear of an inch even by the circles round the bases is not asked for it
+    let near = |v: usize| {
+        let (w, d) = crate::regiment::base_m(st, v);
+        let out = st.radii[v].iter().fold(w.hypot(d) / 2.0, |a, &r| a.max(r)) + IN2M;
+        own.iter().map(|o| (o.c, o.he[0].hypot(o.he[1]) + out)).any(|(c, reach)| st.positions[v].iter().any(|p| (p[0] - c[0]).powi(2) + (p[2] - c[1]).powi(2) <= reach * reach))
+    };
+    let others: Vec<(usize, f64)> = (0..st.units()).filter(|&v| on_table(st, v) && host_of(st, v) != u && !airborne(u) && !airborne(v) && near(v))
+        .map(|v| (v, rects_gap_m(&own, st, v) / IN2M)).collect();
+    let mut out: Vec<Illegal> = others.iter().filter(|o| o.1 <= 0.0).map(|&(v, _)| (v, rects_depth_m(&own, st, v) / IN2M))
+        .filter(|o| o.1 > OVERLAP_EPS_IN).map(|(v, deep_in)| broken("overlap", Some(v), deep_in)).collect();
+    let foes = || others.iter().filter(|o| st.player[o.0] != st.player[u]);
+    if foes().all(|o| o.1 > CONTACT_IN) {
+        out.extend(foes().filter(|o| o.1 < 1.0 - ENEMY_EPS_IN).map(|&(v, gap_in)| broken("enemy_within_1in", Some(v), 1.0 - gap_in)));
+    }
+    if t.is_valid() {
+        let over_m = own.iter().map(|o| {
+            let (s, c) = (o.yaw.sin().abs(), o.yaw.cos().abs());
+            let half = t.board_in().map(|side| side * t.in2m() * 0.5);
+            (o.c[0].abs() + o.he[0] * c + o.he[1] * s - half[0]).max(o.c[1].abs() + o.he[0] * s + o.he[1] * c - half[1])
+        }).fold(f64::NEG_INFINITY, f64::max);
+        if over_m > 1e-6 { out.push(broken("off_board", None, over_m / IN2M)); }
+        let seams = crate::io::Seams { rules_epoch, ..Default::default() };
+        if !crate::regiment_terrain::may_stand(st, u, seams, t) { out.push(broken("forbidden_rest", None, 0.0)); }
+    }
+    out
+}
+
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
 /// with an enemy (melee) skips the 1" enemy test (from `EPOCH_163_JOINED_ENGAGED`, across the whole joined
 /// formation `host` + attached heroes; below it, per single unit index); coherency reads the host with its joined
 /// heroes, at the host's rules book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it) and with the
 /// 3" link across a different elevation from `EPOCH_162_ELEVATION_COHERENCY` (flat 1" links below it).
 pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) -> Vec<Illegal> {
-    let (mut out, mut hosts) = (Vec::new(), Vec::new());
+    let (mut blocks, loose): (Vec<usize>, Vec<usize>) = units.iter().partition(|&&u| in_block(st, u, rules_epoch));
+    blocks.iter_mut().for_each(|u| *u = host_of(st, *u));
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut out: Vec<Illegal> = blocks.into_iter().flat_map(|u| block_illegal(st, t, u, rules_epoch)).collect();
+    let (units, mut hosts) = (&loose[..], Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
     for (ui, &u) in units.iter().enumerate().filter(|&(_, &u)| on_table(st, u)) {
         let airborne = crate::activation::aircraft_passage(st.aircraft[u], rules_epoch);
@@ -159,10 +205,11 @@ pub fn landing_illegal(before: &State, after: &State, t: &Terrain, rules_epoch: 
 }
 
 /// The move door's check of a solved move before it lands: `landing_illegal` with every mover of `land` standing at its
-/// `end` (the solver's own answer, never re-solved). `[]` = the door may land it.
+/// `end` (the solver's own answer, never re-solved), and a charged block as it turns to close up. `[]` = the door may land it.
 pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing, rules_epoch: u32) -> Vec<Illegal> {
     let mut after = before.clone();
     land.place(&mut after);
+    if let Some(turned) = land.hit.and_then(|hit| crate::regiment_move::stood(&after, hit.unit, hit.target?)) { after = turned; }
     landing_illegal(before, &after, t, rules_epoch)
 }
 
@@ -183,19 +230,22 @@ pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing,
     let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
     units.sort_unstable();
     units.dedup();
+    let broken = move_illegal(state, t, land, rules_epoch);
+    if broken.is_empty() { return (broken, Vec::new()); }   // nothing to excuse: where the unit stood is not asked
     let before = rest_illegal(state, t, &units, rules_epoch);
     let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let block = land.pose.is_some(); // a charging block may end within the inch of any unit, another one comes no closer than it stood
     let same_pre = |b: &Illegal, i: &Illegal| {
         b.kind == i.kind && match i.kind {
             "coherency" => host_of(b.unit) == host_of(i.unit),
             "overlap" | "enemy_within_1in" => b.unit == i.unit && b.model == i.model
-                && b.other.map(|(v, _)| v) == i.other.map(|(v, _)| v),
+                && b.other.map(|(v, _)| v) == i.other.map(|(v, _)| v) && (!block || i.by_in <= b.by_in + ENEMY_EPS_IN),
             _ => b.unit == i.unit && b.model == i.model,
         }
     };
     let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| gap_in(state, m.unit, m.model, v, j) <= CONTACT_IN));
-    move_illegal(state, t, land, rules_epoch).into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
-        || (charge && i.kind == "coherency")
+    broken.into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
+        || (charge && (i.kind == "coherency" || block && i.kind == "enemy_within_1in"))
         || (separation && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))))
 }
 
