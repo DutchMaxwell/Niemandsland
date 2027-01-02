@@ -92,6 +92,27 @@ static func face_xf(
 	return Transform3D(basis, (start_in - out * inset_in) * Units.INCHES_TO_METERS)
 
 
+## Whether a placement's footprint lies in a ladder's keep-clear strip (R5: only ladders and
+## plain faces may stand there).
+static func in_ladder_strip(context: DressContext, placement: DressPlacement) -> bool:
+	var spec := context.spec(placement.module)
+	if (
+		spec == null
+		or spec.tags.has("ladder")
+		or (FACES.has(spec.family) and ["plain", "foot"].has(spec.role))
+	):
+		return false
+	var xf := placement.transform
+	var footprint := _rect(
+		xf, spec.aabb_lo, spec.aabb_hi, spec.aabb_lo.y, spec.aabb_hi.y, spec.aabb_hi.z
+	)
+	for zone: Rect2 in context.ladder_strips:
+		var overlap := zone.intersection(footprint)
+		if overlap.size.x > TOL and overlap.size.y > TOL:
+			return true
+	return false
+
+
 ## The R1-R5 breaks of a set of placements on a layout, one line per rule and placement ("R1 <cls>
 ## <module> at (x, z): ..."); empty = honest.
 static func violations(context: DressContext, placements: Array) -> PackedStringArray:
@@ -100,7 +121,6 @@ static func violations(context: DressContext, placements: Array) -> PackedString
 	var nz := context.nz
 	var cell := context.cell_in
 	var origin := context.origin_in
-	var zones := _ladder_zones(context.layout)
 	for placement: DressPlacement in placements:
 		var spec := context.spec(placement.module)
 		var xf := placement.transform
@@ -122,12 +142,8 @@ static func violations(context: DressContext, placements: Array) -> PackedString
 		var footprint := _rect(xf, lo, hi, lo.y, hi.y, hi.z)
 		var seen := {}
 		var found: Array[String] = []
-		var plain_face: bool = FACES.has(spec.family) and ["plain", "foot"].has(spec.role)
-		if not tags.has("ladder") and not plain_face:
-			for zone: Rect2 in zones:
-				var overlap := zone.intersection(footprint)
-				if overlap.size.x > TOL and overlap.size.y > TOL:
-					found.append("R5 in a ladder's strip")
+		if in_ladder_strip(context, placement):
+			found.append("R5 in a ladder's strip")
 		var lean := rad_to_deg(xf.basis.y.normalized().angle_to(Vector3.UP))
 		if lean > LEAN_MAX + LEAN_SLACK_DEG:
 			found.append("R3 leans %.2f degrees" % lean)
