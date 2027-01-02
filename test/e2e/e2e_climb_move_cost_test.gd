@@ -16,6 +16,7 @@ var _main: Node
 var _root_before: Array
 var _enforce_before: bool
 var _epoch_before: int
+var _next_net_id := 800
 
 
 func before_test() -> void:
@@ -33,6 +34,7 @@ func before_test() -> void:
 	SoloHarness.lesson_paused(_main, true)
 	_enforce_before = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
+	_next_net_id = 800
 
 
 func after_test() -> void:
@@ -47,15 +49,16 @@ func _screen(wx: float, wz: float) -> Vector2:
 	return _main.get_viewport().get_camera_3d().unproject_position(Vector3(wx, 0.0, wz))
 
 
-func _unit(pid: int, uname: String, pos_in: Vector2, rules: Array = [], system := "gf") -> GameUnit:
-	var u := ParityTable._make_unit(_main, SIDE.merged({"player": pid, "name": uname, "models": 1,
+func _unit(pid: int, uname: String, pos_in: Vector2, rules: Array = [], system := "gf", models := 1) -> GameUnit:
+	var u := ParityTable._make_unit(_main, SIDE.merged({"player": pid, "name": uname, "models": models,
 		"x_in": pos_in.x, "game_system": system, "rules": rules}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
 	for i in u.models.size():
 		var m := u.models[i] as ModelInstance
 		m.node.global_position = Vector3(pos_in.x * INCH, 0.0, pos_in.y * INCH)
 		m.node.add_to_group("miniature")
-		m.node.set_meta("network_id", 800 + pid * 20 + i + randi() % 50)
+		m.node.set_meta("network_id", _next_net_id)
+		_next_net_id += 1
 		m.node.set_meta("model_instance", m)
 		m.node.set_meta("opr_player_id", pid)
 	return u
@@ -94,10 +97,10 @@ func _drawn_advance_reach_in(model_node: Node3D, dir: Vector2) -> float:
 	return (best_proj - base_r) / INCH
 
 
-## Drag `node` along a sequence of world-inch waypoints and capture readout/position at each waypoint before drop.
-func _drag_steps(node: Node3D, targets_in: Array, mode: int, drop := true) -> Array:
+## Drag `node` along a sequence of world-inch waypoints and capture readout/position at each waypoint before drop. `hand`: who goes along.
+func _drag_steps(node: Node3D, targets_in: Array, mode: int, drop := true, hand: Array = []) -> Array:
 	var om: ObjectManager = _main.object_manager
-	om.select_objects([node])
+	om.select_objects([node] + hand.filter(func(n: Node3D) -> bool: return n != node))
 	om.set_movement_cap(mode)
 	var start := Vector2(node.global_position.x, node.global_position.z)
 	om._start_dragging(_screen(start.x, start.y))
@@ -227,19 +230,32 @@ func test_hand_built_4in_lead_in_stops_ledge_stop_in_short_of_step(timeout := 12
 	var node: Node3D = (u.models[0] as ModelInstance).node
 	assert_bool(CoreActivation.open_session(_main, u)).is_true()
 
-	# Drawn movement range stops LEDGE_STOP_IN short of the step at 4.0" -> 3.95".
+	# Drawn movement range ends LEDGE_STOP_IN before the step at 4.0" -> 3.95", though the figure can just climb it
+	# (4" flat + 2" climb = 6" Advance).
 	_main.movement_range_controller.toggle([node])
 	var reach_step := _drawn_advance_reach_in(node, Vector2(1.0, 0.0))
 	assert_float(reach_step).override_failure_message("4\" lead-in drawn range was %.2f\", expected %.2f\"" % [
 		reach_step, 4.0 - LEDGE_STOP_IN]).is_equal_approx(4.0 - LEDGE_STOP_IN, 0.08)
 
-	# Drag straight toward x = 5.5" stops LEDGE_STOP_IN short of the 4.0" step (3.95") on the ground.
+	# Drag straight toward x = 5.5": without the old 0.01" drop slack the core keeps the longest legal beginning just short
+	# of the step, 3.996" on the ground floor (the ruin baseplate is ~0.16" thick).
+	var before_log: int = _main.battle_log.size()
 	var snaps := await _drag_steps(node, [Vector2(5.5, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
 	var stop_x := (snaps[0]["pos_in"] as Vector2).x
-	assert_float(stop_x).override_failure_message("4\" lead-in stopped at %.3f\", expected %.2f\" (%s)" % [
-		stop_x, 4.0 - LEDGE_STOP_IN, snaps[0]]).is_equal_approx(4.0 - LEDGE_STOP_IN, 0.05)
-	# Stays on ground floor (ruin baseplate is ~0.16" thick), never climbs onto the 2" upper slab.
-	assert_float(node.global_position.y / INCH).is_less(0.25)
+	assert_float(stop_x).override_failure_message("4\" lead-in stopped at %.3f\", expected 3.996\" (%s)" % [
+		stop_x, snaps[0]]).is_equal_approx(3.996, 0.01)
+	assert_float((snaps[0]["y_in"] as float)).override_failure_message("%s" % [snaps[0]]).is_equal_approx(0.16, 0.05)
+	assert_float(node.global_position.x / INCH).override_failure_message("%s" % [snaps]).is_equal_approx(stop_x, 0.01)
+	assert_float(node.global_position.y / INCH).is_equal_approx(0.16, 0.05)
+	for entry: Dictionary in _main.battle_log.entries().slice(before_log):
+		assert_str(str(entry["text"])).override_failure_message("%s" % [entry]).not_contains("allowance is")
+
+	# The door accepts exactly the end the hand kept: 3.996" flat + 2" climb is within the 6" Advance.
+	CoreActivation.reset_all(_main)
+	node.global_position = Vector3.ZERO
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	assert_bool(_door_ok(u, node, Vector2(0.0, 0.0), Vector2(stop_x, 0.0), 2.0)) \
+		.override_failure_message("door refused the kept end %.6f\" + 2\" climb" % stop_x).is_true()
 
 
 func _assert_boardgen_climb(theme: String, seed_val: int) -> void:
@@ -341,6 +357,209 @@ func test_two_pickup_and_free_play_count_climb_and_flying_ignores_it(timeout := 
 	var fl_snaps := await _drag_steps(fl_node, [Vector2(6.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
 	assert_float((fl_snaps[0]["pos_in"] as Vector2).x).is_equal_approx(6.0, 0.06)
 	assert_str(str(fl_snaps[0]["hud"])).starts_with('6.0/6.0"')
+
+
+## Two figures go together and the ledge lies on the way of one of them. That one pays its climb, so both stop where it has nothing left,
+## whichever of the two is held. The ruler shows the climb, the drop takes the place and the ledger holds the same two walks.
+func test_the_figure_that_climbs_holds_the_whole_hand(held: String, walked_in: float, test_parameters := [
+		["climber", 0.0], ["the other", 0.0], ["climber", 0.8], ["the other", 0.8]]) -> void:
+	AiActRecorder.rules_epoch = 164
+	_spawn_2in_step(3.0)
+	await Boot.settle(get_tree(), 3)
+	var u := _unit(1, "Pair", Vector2(0.0, 0.0), [], "gf", 2)
+	var climber: Node3D = u.models[0].node
+	var other: Node3D = u.models[1].node
+	other.global_position = Vector3(0.0, 0.0, -1.8 * INCH)   # beside the ledge, in coherency
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	if walked_in > 0.0:   # the one without a ledge has gone back and forth: it has less left, and still enough
+		await _drag_steps(other, [Vector2(-walked_in, -1.8)], ObjectManager.MovementCap.ADVANCE)
+		await _drag_steps(other, [Vector2(0.0, -1.8)], ObjectManager.MovementCap.ADVANCE)
+	var first := climber if held == "climber" else other
+	var from := Vector2(first.global_position.x, first.global_position.z) / INCH
+	var snaps := await _drag_steps(first, [from + Vector2(2.0, 0.0), from + Vector2(5.5, 0.0)], ObjectManager.MovementCap.ADVANCE, true, [climber, other])
+	for node: Node3D in [climber, other]:
+		assert_float(node.global_position.x / INCH).override_failure_message("held by %s, %s stands at %.2f\": %s" % [held,
+			"the climber" if node == climber else "the other", node.global_position.x / INCH, snaps]).is_equal_approx(4.0, 0.06)
+	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
+	assert_str(str(snaps[1]["label"])).override_failure_message("%s" % [snaps]).contains("incl. 2.0\" climb")
+	assert_str(str(snaps[1]["hud"])).override_failure_message("%s" % [snaps]).starts_with('6.0/6.0"')
+	assert_str(str(_main.distance_label.text)).override_failure_message("release readout was '%s', held by %s: %s" % [
+		_main.distance_label.text, held, snaps]).is_equal('6.0"')
+
+
+## The ruler and the release judge the same sparse path: an Aircraft drawn through a 0.05" bend (simplified away)
+## reaches its 4" end instead of stopping short of the straight-flight check.
+func test_aircraft_bent_drag_and_release_agree_on_the_sparse_path() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Plane", Vector2(0.0, 0.0), ["Aircraft"])
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var before_log: int = _main.battle_log.size()
+	await _drag_steps(node, [Vector2(2.0, 0.05), Vector2(4.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("aircraft end x: %s" % [node.global_position]).is_equal_approx(4.0, 0.08)
+	assert_float(node.global_position.z / INCH).override_failure_message("aircraft end z: %s" % [node.global_position]).is_equal_approx(0.0, 0.08)
+	for entry: Dictionary in _main.battle_log.entries().slice(before_log):
+		assert_str(str(entry["text"])).override_failure_message("%s" % [entry]).not_contains("straight line")
+
+
+## Walking back along the painted core-priced path refunds the inches (the raw points stay the painted path).
+func test_walking_back_refunds_inches_on_the_core_path() -> void:
+	AiActRecorder.rules_epoch = 164
+	_spawn_2in_step(3.0)
+	await Boot.settle(get_tree(), 3)
+	var u := _unit(1, "Walker", Vector2(-3.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var om: ObjectManager = _main.object_manager
+	om.select_objects([node])
+	om.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var from := Vector2(node.global_position.x, node.global_position.z)
+	var at := func(x_in: float) -> Vector2:
+		return _main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.y))
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(3.0))
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("out: %s" % [node.global_position]).is_equal_approx(3.0, 0.08)
+	om._update_drag(at.call(1.0))
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("back: %s" % [node.global_position]).is_equal_approx(1.0, 0.08)
+	om._cancel_drag()
+
+
+## The earlier flown legs are priced by the same walk: 4 + 2 + 1 shows this drag's own inches and what it has left.
+func test_aircraft_second_and_third_drags_keep_their_own_price() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Plane", Vector2(0.0, 0.0), ["Aircraft"])
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var a := await _drag_steps(node, [Vector2(4.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("first leg: %s" % [a]).is_equal_approx(4.0, 0.06)
+	assert_str(str(a[0]["hud"])).override_failure_message("first leg HUD: %s" % [a]).starts_with('4.0/36.0"')
+	var b := await _drag_steps(node, [Vector2(6.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("second leg: %s" % [b]).is_equal_approx(6.0, 0.06)
+	assert_str(str(b[0]["hud"])).override_failure_message("second leg HUD: %s" % [b]).starts_with('2.0/32.0"')
+	var c := await _drag_steps(node, [Vector2(7.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("third leg: %s" % [c]).is_equal_approx(7.0, 0.06)
+	assert_str(str(c[0]["hud"])).override_failure_message("third leg HUD: %s" % [c]).starts_with('1.0/30.0"')
+
+
+## A drop inside a gap and the climb out in the same Advance: the ruler shows 0" moved of the 0.75" left,
+## not the clipped 0 of 0.5.
+func test_gap_split_shows_what_is_left_after_the_refund() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "GapSplitter", Vector2(-4.5, 1.5), [], "gff")
+	u.unit_properties["base_size_round"] = 25
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	# The core's T1137-1165 board: a 2" low gap between 2" tiers, 6 x 2 cells of 3".
+	var tiers := {"nx": 6, "nz": 2, "cell_in": 3.0, "ladders": [], "stairs": [],
+		"level_in": [2.0, 2.0, 0.0, 2.0, 2.0, 2.0, 2.0, 2.0, 0.0, 2.0, 2.0, 2.0]}
+	var line := {"cells": [], "sandbox": [], "walls": [], "tiers": tiers,
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0,
+			"grid_size_inches": 3.0, "inches_to_meters": INCH}}
+	assert_bool(_main.solo_controller._core_node_ready().set_terrain(line)).is_true()
+	var a := await _drag_steps(node, [Vector2(-1.0, 1.5)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float((a[0]["pos_in"] as Vector2).x).override_failure_message("drop in gap: %s" % [a]).is_equal_approx(-1.0, 0.08)
+	var b := await _drag_steps(node, [Vector2(0.75, 1.5)], ObjectManager.MovementCap.ADVANCE, false)
+	assert_float((b[0]["pos_in"] as Vector2).x).override_failure_message("climb out: %s" % [b]).is_equal_approx(0.75, 0.08)
+	assert_str(str(b[0]["hud"])).override_failure_message("ruler after the gap: %s" % [b]).starts_with('0.0/0.8"')
+	assert_str(str(b[0]["label"])).override_failure_message("ruler step: %s" % [b]).starts_with('0.0"')
+
+
+## A 2" GF ruin slab drop is paid once (2" flat + 2" fall = 4"); the next 1" on level ground is 1 of the 2" left.
+## The old ledge sum already prices this slab at epoch 164; only core T1722-1742 exercises the ladderless tier fault.
+func test_cliff_drop_prior_is_not_charged_again_on_the_next_drag() -> void:
+	AiActRecorder.rules_epoch = 164
+	_spawn_2in_step(3.0)
+	await Boot.settle(get_tree(), 3)
+	var u := _unit(1, "Dropper", Vector2(4.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	node.global_position.y = 2.0 * INCH
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	var a := await _drag_steps(node, [Vector2(2.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float((a[0]["pos_in"] as Vector2).x).override_failure_message("cliff drop: %s" % [a]).is_equal_approx(2.0, 0.06)
+	assert_float((a[0]["y_in"] as float)).override_failure_message("cliff drop y: %s" % [a]).is_equal_approx(0.16, 0.05)
+	assert_str(str(a[0]["hud"])).override_failure_message("cliff drop HUD: %s" % [a]).starts_with('4.0/6.0"')
+	var b := await _drag_steps(node, [Vector2(1.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message("level inch: %s" % [b]).is_equal_approx(1.0, 0.06)
+	assert_str(str(b[0]["hud"])).override_failure_message("level inch HUD: %s" % [b]).starts_with('1.0/2.0"')
+
+
+## Mixed hand in Difficult terrain: the flat walker already spent 2.5" and the forest caps its Rush at 6" in all, while the
+## climber pays the 2" climb and still has room (3.5" + 2" = 5.5"); the forest stops the hand at 3.5", both models agree.
+func test_mixed_hand_in_difficult_terrain_reaches_three_and_a_half_inches() -> void:
+	AiActRecorder.rules_epoch = 164
+	_spawn_2in_step(3.0)
+	await Boot.settle(get_tree(), 3)
+	var u := _unit(1, "Mixed", Vector2(0.0, 0.0), [], "gf", 2)
+	var climber: Node3D = u.models[0].node
+	var walker: Node3D = u.models[1].node
+	walker.global_position = Vector3(0.0, 0.0, -1.8 * INCH)
+	var o: Node3D = _main.terrain_overlay
+	for x: float in [0.0, 3.0]:
+		o.grid_cells[o.world_to_cell(Vector3(x * INCH, 0.0, -1.5 * INCH))] = TerrainRules.TerrainType.FOREST
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(walker, [Vector2(-1.25, -1.8)], ObjectManager.MovementCap.RUSH)
+	await _drag_steps(walker, [Vector2(0.0, -1.8)], ObjectManager.MovementCap.RUSH)
+	var snaps := await _drag_steps(walker, [Vector2(1.5, -1.8), Vector2(5.5, -1.8)], ObjectManager.MovementCap.RUSH, true, [walker, climber])
+	for node: Node3D in [walker, climber]:
+		assert_float(node.global_position.x / INCH).override_failure_message(
+			"the mixed hand stands at %.2f\": %s" % [node.global_position.x / INCH, snaps]).is_equal_approx(3.5, 0.06)
+	assert_float(climber.global_position.y / INCH).is_equal_approx(2.0, 0.05)
+
+
+## The release branch without a head appends its final BEFORE simplifying, like the ruler: the Aircraft's tiny last
+## leg keeps the bend out of both, so the released model stands where the ruler accepted it.
+func test_aircraft_release_keeps_the_same_simplified_path_as_the_ruler() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Plane", Vector2(0.0, 0.0), ["Aircraft"])
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(node, [Vector2(2.0, 0.0), Vector2(2.15, 0.05)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message(
+		"aircraft end: %s" % [node.global_position]).is_equal_approx(2.15, 0.02)
+	assert_float(node.global_position.z / INCH).override_failure_message(
+		"aircraft end: %s" % [node.global_position]).is_equal_approx(0.05, 0.02)
+
+
+## When the core accepts the whole asked line, nothing is cut: the raw three-point line ends at 0.26", not early
+## on the longer raw path.
+func test_an_accepted_simplified_stroke_reaches_its_end() -> void:
+	AiActRecorder.rules_epoch = 248
+	var u := _unit(1, "Walker", Vector2(0.0, 0.0))
+	var node: Node3D = (u.models[0] as ModelInstance).node
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(node, [Vector2(0.20, 0.075), Vector2(0.26, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_float(node.global_position.x / INCH).override_failure_message(
+		"stroke end: %s" % [node.global_position]).is_equal_approx(0.26, 0.01)
+	assert_float(node.global_position.z / INCH).override_failure_message(
+		"stroke end: %s" % [node.global_position]).is_equal_approx(0.0, 0.01)
+
+
+## A push-out belongs only to the model that was pushed: A is pushed sideways 0.3", B's trail and next price stay straight.
+func test_a_pushed_anchor_does_not_bend_the_others_trail_or_price() -> void:
+	AiActRecorder.rules_epoch = 164
+	var u := _unit(1, "Pair", Vector2(0.0, 0.0), [], "gf", 2)
+	var a: Node3D = u.models[0].node
+	var b: Node3D = u.models[1].node
+	b.global_position = Vector3(-1.8 * INCH, 0.0, 0.0)
+	var stand := _unit(1, "Stand", Vector2(3.0, 0.96))
+	assert_bool(CoreActivation.open_session(_main, u)).is_true()
+	await _drag_steps(a, [Vector2(3.0, 0.0)], ObjectManager.MovementCap.ADVANCE, true, [a, b])
+	var a_z := a.global_position.z / INCH
+	assert_float(absf(a_z)).override_failure_message("A was pushed sideways: %s (stand at %s)" % [a.global_position, stand.models[0].node.global_position]).is_equal_approx(0.3, 0.05)
+	assert_float(b.global_position.x / INCH).override_failure_message("B straight x: %s" % [b.global_position]).is_equal_approx(1.2, 0.03)
+	assert_float(b.global_position.z / INCH).override_failure_message("B straight z: %s" % [b.global_position]).is_equal_approx(0.0, 0.03)
+	var b_id := int(b.get_meta("network_id"))
+	var b_entry: Dictionary = {}
+	for e: Dictionary in _main.move_trails.ledger.entries:
+		if int(e["model"]) == b_id:
+			b_entry = e
+	assert_bool(b_entry.is_empty()).override_failure_message("no ledger entry for B").is_false()
+	assert_float(float(b_entry["inches"])).override_failure_message("B trail inches: %s" % [b_entry]).is_equal_approx(3.0, 0.05)
+	for p: Vector2 in b_entry["points"]:
+		assert_float(p.y / INCH).override_failure_message("B trail bent: %s" % [b_entry]).is_equal_approx(0.0, 0.05)
+	var b_snaps := await _drag_steps(b, [Vector2(2.2, 0.0)], ObjectManager.MovementCap.ADVANCE, true)
+	assert_str(str(b_snaps[0]["hud"])).override_failure_message("B drag price: %s" % [b_snaps]).starts_with('1.0/3.0"')
+	assert_str(_main.distance_label.text).override_failure_message("B release price: %s" % [_main.distance_label.text]).is_equal('1.0"')
 
 
 func test_hand_built_slab_door_is_unchanged_below_epoch_164(timeout := 120000) -> void:

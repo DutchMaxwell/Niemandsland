@@ -606,8 +606,15 @@ pub fn aircraft_on_board(bases: &[crate::combat::ContactBase], half: [f64; 2]) -
 }
 
 pub(crate) fn aircraft_bases(state: &State, u: usize) -> Vec<crate::combat::ContactBase> {
-    movers_of(state, u).into_iter().map(|m| crate::combat::ContactBase {
-        at: state.positions[m.unit][m.model], foot: state.shape_at(m.unit, m.model).footprint(radius_of(state, m)),
+    let movers = movers_of(state, u);
+    let placed: Vec<[f64; 3]> = movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
+    aircraft_bases_at(state, &movers, &placed)
+}
+
+/// The moving bases of `movers` placed at `placed`, as the release check reads an Aircraft on the table.
+pub(crate) fn aircraft_bases_at(state: &State, movers: &[Mover], placed: &[[f64; 3]]) -> Vec<crate::combat::ContactBase> {
+    movers.iter().zip(placed).map(|(m, &at)| crate::combat::ContactBase {
+        at, foot: state.shape_at(m.unit, m.model).footprint(radius_of(state, *m)),
     }).collect()
 }
 

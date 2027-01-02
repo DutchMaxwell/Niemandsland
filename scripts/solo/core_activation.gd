@@ -988,6 +988,8 @@ const CAP_ADVANCE := 1
 const CAP_RUSH := 2
 const CAP_CHARGE := 3
 const METERS_TO_INCHES := 39.3701
+## The core's trail tolerance in inches (`STANDS_IN` in `mv/step.rs`): a shorter trail stands, and joins/limits read equal within it.
+const TRAIL_TOLERANCE_IN := 0.01
 
 
 ## Offer the core a way to ask each human owner. Only the core knows which rules apply.
@@ -5548,6 +5550,48 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary, spent := {}) -> 
 		return -1
 	return float(r["left_in"])
 
+
+## Read-only price of one drag of `gu`: `spec` carries the common stroke geometry (`mode`, `anchor`, `offsets`,
+## `models`, `path`); the session supplies the accepted earlier legs, the start inches and the transport exit.
+## Returns the door's answer, or {} when the unit has no open ordinary move session or the core refuses the ask.
+static func drag_price(main, gu: GameUnit, spec: Dictionary) -> Dictionary:
+	if main == null or gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu) \
+			or replacing(gu) or last_move_open(gu):
+		return {}
+	var sc: SoloController = main.solo_controller
+	var core: Object = sc._core_node_ready() if sc != null else null
+	if core == null:
+		return {}
+	var ask := spec.duplicate()
+	ask["prior"] = _drag_prior(main, gu)
+	ask["bounding_in"] = start_inches(gu)
+	ask["exited"] = exit_spent(gu)
+	ask["half"] = sc._table_half_extents()
+	var r: Dictionary = core.drag_price(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, ask)
+	if not bool(r.get("ok", false)):
+		push_error("drag_price: the core answered %s for %s" % [r, gu.get_name()])
+		return {}
+	return r
+
+
+## Accepted earlier legs of `gu`'s open activation per chain model (drag_models order), from the ledger only:
+## the drop in flight is never part of the prior, so each motion is priced fresh after an undo or a take-back.
+static func _drag_prior(main, gu: GameUnit) -> Array:
+	var s: Dictionary = _sessions[gu.unit_id]
+	var models: Array = drag_models(gu)
+	var ids: Array = models.map(func(m: ModelInstance) -> String: return (m.unit as GameUnit).unit_id)
+	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
+	var walked := {}
+	for i in range(mini(int(s["ledger_mark"]), entries.size()), entries.size()):
+		if ids.has(str(entries[i]["unit"])):
+			var id := int(entries[i]["model"])
+			var legs: Array = walked.get(id, [])
+			legs.append(entries[i]["points"])
+			walked[id] = legs
+	var out: Array = []
+	for m in models:
+		out.append(walked.get(int(m.node.get_meta("network_id", 0)), []))
+	return out
 
 ## Whether `unit_id`'s activation is open (Started and not yet ended or cancelled).
 static func session_open(unit_id: String) -> bool:

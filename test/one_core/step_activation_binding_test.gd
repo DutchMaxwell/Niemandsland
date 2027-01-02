@@ -358,7 +358,7 @@ func _drag_spec(dx: float, extra: Dictionary = {}) -> Dictionary:
 func test_drag_price_returns_keep_model_used_band_and_why() -> void:
 	var r: Dictionary = _core.drag_price(_h, "a", _drag_spec(7.0))
 	assert_bool(r["ok"]).is_true()
-	assert_float(float(r["keep"])).is_equal_approx(6.01 * IN2M, 0.0001)
+	assert_float(float(r["keep"])).is_equal_approx(6.0 * IN2M, 0.0001)
 	assert_str(r["why"]).is_equal("over budget")
 	assert_str(str(r["reason"])).contains("the Advance allowance is 6.0")
 	assert_bool(r["dry"]).is_true()
@@ -383,7 +383,7 @@ func test_drag_price_returns_keep_model_used_band_and_why() -> void:
 	moved["offsets"] = [Vector2.ZERO, Vector2(-1.0 * IN2M, 0), Vector2.ZERO]
 	var earlier: Dictionary = _core.drag_price(_h, "a", moved)
 	assert_bool(earlier["ok"]).is_true()
-	assert_float(float(earlier["keep"])).is_equal_approx(4.01 * IN2M, 0.0001)
+	assert_float(float(earlier["keep"])).is_equal_approx(4.0 * IN2M, 0.0001)
 	assert_str(earlier["why"]).is_equal("over budget")
 	assert_str(str(earlier["reason"])).contains("the Advance allowance is 6.0")
 	assert_int(roundi(float(earlier["used"]))).is_equal(6)
