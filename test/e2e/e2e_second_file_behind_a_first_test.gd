@@ -38,14 +38,16 @@ func _save_the_files() -> void:
 	_save(FILES["guide"])
 
 
-## The files are picked a frame apart, on a cleared table; returns when nothing loads any more.
-func _pick(files: Array) -> void:
+## The files are picked a frame apart, on a cleared table; returns when nothing loads any more. `link_lost`: the host's link drops meanwhile.
+func _pick(files: Array, link_lost := false) -> void:
 	await Sides.clear_table(_main)
 	await _runner.simulate_frames(2)
 	for file: String in files:
 		TwoFiles.pick_file(_main, FILES[file])
 		await get_tree().process_frame
 	assert_int(_main.save_manager.loads).override_failure_message("fixture: the files did not meet").is_equal(files.size())
+	if link_lost:
+		TwoFiles.lose_the_link(_main)
 	await _all_loaded()
 
 
@@ -63,15 +65,15 @@ func test_the_second_file_is_what_the_table_holds(timeout := 240000) -> void:
 	await _save_the_files()
 	var alone := {}
 	for pair: Array in [["guide", "before"], ["guide", "battle"], ["guide", "two players"], ["round 2", "before"],
-			["before", "guide"], ["battle", "guide"], ["two players", "guide"]]:
+			["before", "guide"], ["battle", "guide"], ["two players", "guide"], ["guide", "before", "link lost"]]:
 		if not alone.has(pair[1]):
 			await _pick([pair[1]])
 			alone[pair[1]] = TwoFiles.picture(_main)
-		await _pick(pair)
+		await _pick(pair.slice(0, 2), pair.size() == 3)
 		var both := TwoFiles.picture(_main)
 		for what: String in both:
-			assert_str(str(both[what])).override_failure_message("%s, then %s: %s is %s, and %s when the second file is opened alone"
-				% [pair[0], pair[1], what, str(both[what]).left(200), str(alone[pair[1]][what]).left(200)]).is_equal(str(alone[pair[1]][what]))
+			assert_str(str(both[what])).override_failure_message("%s: %s is %s, and %s when the second file is opened alone"
+				% [", then ".join(pair), what, str(both[what]).left(200), str(alone[pair[1]][what]).left(200)]).is_equal(str(alone[pair[1]][what]))
 	assert_str(alone["guide"]["guide"]).is_equal("main")   # the pictures do tell the files apart
 	assert_str(alone["before"]["guide"]).is_empty()
 
@@ -88,9 +90,23 @@ func test_the_guests_get_no_half_table(timeout := 120000) -> void:
 	for pair: Array in [["before", "before"], ["guide", "battle"]]:
 		_net.wire.clear()
 		await _pick(pair)
-		var units: Array = _net.wire.filter(func(f: Dictionary) -> bool: return str(f.t) == "sync_game_state").map(
-			func(f: Dictionary) -> int: return f.p.state.game_units.size())
-		assert_array(units).override_failure_message("%s: units in the tables sent: %s" % [pair, units]).is_equal([10, 10])
+		assert_array(_tables_sent()).override_failure_message("%s: units and figures in the tables sent: %s" % [pair, _tables_sent()]) \
+			.is_equal([[10, 54], [10, 54]])
+	# The link drops during a load, and the guest is back before the file stands.
+	_net.wire.clear()
+	TwoFiles.pick_file(_main, FILES["guide"])
+	for i in 5:
+		await get_tree().process_frame
+	TwoFiles.lose_the_link(_main)
+	Sides.push_state_to(_main, 2)
+	await _all_loaded()
+	assert_array(_tables_sent()).override_failure_message("units and figures in the tables sent: %s" % [_tables_sent()]).is_not_empty()
+	assert_array(_tables_sent().filter(func(t: Array) -> bool: return t != [10, 54])).override_failure_message("half a table for the guest who is back").is_empty()
+
+
+func _tables_sent() -> Array:
+	return _net.wire.filter(func(f: Dictionary) -> bool: return str(f.t) == "sync_game_state").map(
+		func(f: Dictionary) -> Array: return [f.p.state.game_units.size(), f.p.state.objects.size()])
 
 
 ## Clear Table waits for both files and leaves an empty table that takes the next one.

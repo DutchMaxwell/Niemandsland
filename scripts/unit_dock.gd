@@ -540,6 +540,9 @@ func _card_data(unit: GameUnit) -> Dictionary:
 			if is_inside_tree() and CommandPicks.refusal(get_node_or_null("/root/Main"), unit).is_empty() else ""),
 		# Each skirmish aura picks its own two units at deployment: [rule, button label] per aura that may pick now.
 		"aura_picks": _aura_pick_buttons(unit),
+		"caster_bearer": CasterGroupPick.card_line(unit),
+		"caster_shown": CasterGroupPick.shown_model(unit),
+		"caster_actions": CasterGroupPick.actions(get_node_or_null("/root/Main") if is_inside_tree() else null, unit),
 		"fatigued": unit.is_fatigued,
 		"shaken": unit.is_shaken,
 		"caster": unit.is_caster(),
@@ -886,6 +889,14 @@ func _presented_model_nodes() -> Array:
 	return out
 
 
+## The zero-based durable index of the Caster Group model the presented card shows, -1 while the owner is choosing
+## and for any other unit: the caster arrow reads this from the dock.
+func caster_shown_index() -> int:
+	if _presented_unit == null:
+		return -1
+	return CasterGroupPick.shown_model(_presented_unit)
+
+
 func _animate_card_in() -> void:
 	# Deal-in feel WITHOUT scaling: snap below with a slight tilt, then spring up to rest at scale 1.0.
 	# Scaling the card broke mouse input to its nested RichText rules list (Godot picks scaled children
@@ -964,6 +975,13 @@ func _card_action(kind: String) -> void:
 			else:
 				CommandPicks.begin(main_node, unit)
 			refresh_presented()
+		"caster_pick":
+			CasterGroupPick.begin(get_node_or_null("/root/Main"), unit)
+			refresh_presented()
+		"caster_confirm":
+			CasterGroupPick.confirm(get_node_or_null("/root/Main"))
+		"caster_cancel":
+			CasterGroupPick.finish(get_node_or_null("/root/Main"))
 		"fatigued":
 			if radial_menu_controller != null:
 				radial_menu_controller.card_toggle_fatigued(unit, true)

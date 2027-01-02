@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## Constructed: a 4 x 4 ft table, one unit a side, base rims at round inches from player 1's edge (z = -24").
 ## RED before: the phase refused the spot, the Start named it a unit outside its zone, and no line named the rule.
 
+const SoloHarness := preload("res://test/support/solo_harness.gd")
 const INCH := 0.0254
 const FROM := "vanguard_from"
 const RULES := [["gff", "Vanguard"], ["gff", "Union Assault"], ["gff", "Fanatic"], ["aofs", "Drakesworn"]]
@@ -389,3 +390,231 @@ func test_a_spot_from_before_the_sides_does_not_count(seat: String, test_paramet
 	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders stands ").contains("from P1's table edge")
 	if seat == "O":
 		assert_array(_told(u).filter(func(row: Array) -> bool: return row[0] == null)).is_equal([[null, 0], [null, 0]])
+
+
+## A joined unit from the epoch where each member answers for itself: only the member with the rule moves. The other one
+## stays where it was deployed, the unit hangs together, and the log says who stays and by which missing rule.
+@warning_ignore('unused_parameter')
+func test_only_the_joined_member_with_the_rule_moves(who: String, test_parameters := [["Captain"], ["Raiders"]]) -> void:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gf", 1, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"] if who == "Raiders" else [])
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 0.0, {}, ["Vanguard"] if who == "Captain" else [])
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var models: Array = hero.models + squad.models   # a row, 2" from centre to centre: Captain, then the three Raiders
+	for i in models.size():
+		_in_row(models[i], i * 2.0, 12.0)
+	var drop := func() -> void:
+		_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	drop.call()
+	var mover: Array = hero.models if who == "Captain" else squad.models
+	var stayer: ModelInstance = (squad if who == "Captain" else hero).models[0]
+	var stays := "Captain" if who == "Raiders" else "Raiders"
+	for i in mover.size():   # past the zone and round the fixed end of the row, so the unit still hangs together
+		_in_row(mover[i], 7.5 if who == "Captain" else -5.5 + i * 2.0, 13.2)
+	drop.call()
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: Raiders takes its free 9\" placement after deploying; %s stays where it was deployed (no Vanguard)" % stays).not_contains("⚠")
+	var at: Vector3 = stayer.node.global_position
+	stayer.node.global_position += Vector3(0.0, 0.0, 1.5 * INCH)   # no drop: what stands off its spot at the hand-over is named
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).contains("has no Vanguard on %s — that model stays where it was deployed" % stays)
+	stayer.node.global_position = at
+	for i in mover.size():   # within reach of its own spot, but away from the fixed part
+		_in_row(mover[i], 3.0 if who == "Captain" else -1.0 + i * 2.0, 17.0)
+	_t.main._table_warn_deployment([squad])
+	assert_str(_text()).contains("would fall out of coherency")
+	AiActRecorder.rules_epoch = epoch0
+
+
+## The real drag. The whole row 2" right and 0.30" past the zone carries the Raiders, who lack the rule: every model goes
+## back to where it was picked up, the preview said so, and no drop is recorded.
+func test_a_drag_that_takes_a_member_without_the_rule_past_the_zone_goes_back_whole(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var models: Array = t[2]
+	var at := _places(models)
+	var drops: Array = []
+	_t.main.object_manager.selection_dropped.connect(func(moves: Array) -> void: drops.append(moves))
+	var om: Node3D = _t.main.object_manager
+	var from: Vector3 = (models[0] as ModelInstance).node.global_position
+	_grab(models)
+	om._update_drag(_t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + 2.0 * INCH, 0.0, from.z + 0.3 * INCH)))
+	await _t.runner.simulate_frames(1)
+	var ring := _t.main.get_node_or_null("VanguardRing") as MeshInstance3D
+	assert_object(ring).is_not_null()
+	assert_that((ring.material_override as StandardMaterial3D).albedo_color).is_equal(PlacementGhost.placement_color(false))
+	om._stop_dragging()
+	await _t.runner.simulate_frames(3)
+	assert_array(_places(models)).is_equal(at)
+	assert_array(drops).is_empty()
+	assert_str(_text()).override_failure_message(_text()).contains("Vanguard: only the Captain has it. Drag them on their own.").not_contains("placement after deploying")
+	AiActRecorder.rules_epoch = t[4]
+
+
+## The Captain alone goes 4" forward and stays there; the row dragged afterwards goes back whole and the Captain keeps his
+## place.
+func test_the_bearer_keeps_his_place_when_the_row_goes_back(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var models: Array = t[2]
+	await _t.walk(t[0], 0.0, 4.0, CoreActivation.CAP_ADVANCE, [models[0]])
+	var at := _places(models)
+	assert_float((at[0] as Vector3).z - (at[1] as Vector3).z).is_equal_approx(4.0 * INCH, 0.1 * INCH)
+	await _t.walk(t[0], 2.0, 0.3, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	AiActRecorder.rules_epoch = t[4]
+
+
+## Two of three members have the rule: both are named, and together they may be dragged.
+func test_two_bearers_of_three_members_are_both_named(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	var seer := _t.unit("gf", 1, "Seer", 1, 3, 0.0, 0.0, {}, ["Vanguard"])
+	seer.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(seer, t[0])
+	var models: Array = (t[0] as GameUnit).get_alive_models_with_attached()
+	_in_row(seer.models[0], 8.0, 12.0)
+	_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	var at := _places(models)
+	await _t.walk(t[0], 2.0, 0.3, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	assert_str(_text()).override_failure_message(_text()).contains("only the Captain and the Seer have it")
+	var bearers: Array = [models.filter(func(m: ModelInstance) -> bool: return m.unit.get_name() == "Captain")[0], seer.models[0]]
+	var before := _places(bearers)
+	await _t.walk(t[0], 0.0, 4.0, CoreActivation.CAP_ADVANCE, bearers)   # the two of them alone may go
+	for i in bearers.size():
+		assert_float((bearers[i] as ModelInstance).node.global_position.z - (before[i] as Vector3).z).is_equal_approx(4.0 * INCH, 0.1 * INCH)
+	AiActRecorder.rules_epoch = t[4]
+
+
+## Two faults at once: the row ends past the Scout band of 21" and 8" from an enemy. The distance to the enemy must not hide
+## the edge: it goes back whole.
+func test_a_spacing_fault_does_not_hide_that_the_zone_was_crossed(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], ["Scout"])
+	var models: Array = t[2]
+	var foe := _t.unit("gf", 2, "Foe", 1, 1, 0.0, 0.0)
+	var m := foe.models[0] as ModelInstance
+	m.node.global_position = Vector3(2.0 * INCH, m.node.global_position.y, (36.0 - 24.0) * INCH + SoloController.model_base_radius_m(m))
+	var at := _places(models)
+	var drops: Array = []
+	_t.main.object_manager.selection_dropped.connect(func(moves: Array) -> void: drops.append(moves))
+	await _t.walk(t[0], 0.0, 16.0, CoreActivation.CAP_ADVANCE, models)
+	assert_array(_places(models)).is_equal(at)
+	assert_array(drops).is_empty()
+	assert_str(_text()).override_failure_message(_text()).contains("only the Captain has it")
+	AiActRecorder.rules_epoch = t[4]
+
+
+func _places(models: Array) -> Array:
+	return models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+
+
+## The mouse takes these models up.
+func _grab(models: Array) -> void:
+	var om: Node3D = _t.main.object_manager
+	om._deselect_all()
+	for m: ModelInstance in models:
+		om._add_to_selection(m.node)
+	var a: Vector3 = (models[0] as ModelInstance).node.global_position
+	om._start_dragging(_t.main.get_viewport().get_camera_3d().unproject_position(Vector3(a.x, 0.0, a.z)))
+
+
+## Both members have the rule: the joined unit still has to hang together.
+func test_a_joined_unit_whose_members_all_have_the_rule_must_hang_together(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], ["Vanguard"])
+	_in_row((t[2] as Array)[0], -4.0, 17.0)   # the Captain alone, away from the row
+	(t[3] as Callable).call()
+	_t.main._table_warn_deployment([t[0]])
+	assert_str(_text()).override_failure_message(_text()).contains("would fall out of coherency")
+	AiActRecorder.rules_epoch = t[4]
+
+
+## With the whole host dead the joined Hero still gets the last warning.
+func test_a_hero_left_alone_gets_the_last_warning(timeout := 120000) -> void:
+	var t := await _joined(["Vanguard"], [])
+	for m: ModelInstance in (t[0] as GameUnit).models:
+		m.is_alive = false
+	_in_row((t[2] as Array)[0], 0.0, 25.0)
+	_t.lines.clear()
+	_t.main._table_warn_deployment([t[0]])
+	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders ")
+	AiActRecorder.rules_epoch = t[4]
+
+
+## A Captain joined to three Raiders of seat 1, deployed in a row 2" from centre to centre with their far rims on 12":
+## [host, Hero, the models Captain first, the drop of all of them, the epoch to put back].
+func _joined(captain: Array, raiders: Array) -> Array:
+	await _boot("H")
+	SoloHarness.instant(_t.main, false)   # a player sits at it: the release asks whether the drop may stand
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gf", 1, "Raiders", 3, 1, 0.0, 0.0, {}, raiders)
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 0.0, {}, captain)
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var models: Array = hero.models + squad.models
+	for i in models.size():
+		_in_row(models[i], i * 2.0, 12.0)
+	var drop := func() -> void:
+		_t.main._on_units_dropped(models.map(func(m: ModelInstance) -> Dictionary: return {"node": m.node}))
+	drop.call()
+	return [squad, hero, models, drop, epoch0]
+
+
+## The computer moves a joined unit only as one: with a member without the rule the unit stays, and the log says why.
+func test_the_computer_leaves_a_mixed_joined_unit_where_it_was_deployed(timeout := 120000) -> void:
+	await _boot("H")
+	var epoch0 := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_JOINED_EXTRA_MOVES
+	var squad := _t.unit("gf", 2, "Raiders", 3, 1, 0.0, 0.0, {}, ["Vanguard"])
+	var hero := _t.unit("gf", 2, "Captain", 1, 3, 0.0, 0.0, {}, [])
+	for u: GameUnit in [squad, hero]:
+		u.unit_properties["faction_folder"] = "dark_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var solo: SoloController = auto_free(SoloController.new())
+	_t.main.add_child(solo)
+	solo.setup(_t.main.opr_army_manager, null, null, 1, 2)
+	var no_block := func(_p: Vector2) -> bool: return false
+	solo.deploy_begin(Rect2(Vector2(-0.4, 0.3), Vector2(0.8, 0.3)), [Vector2(0.0, 0.0)], no_block, no_block, 7)
+	assert_object(solo.deploy_next_one()).is_same(squad)
+	assert_array(solo.vanguard_notes).contains_exactly(["Vanguard: Raiders stays where it was deployed (no Vanguard on Captain)"])
+	AiActRecorder.rules_epoch = epoch0
+
+
+func _in_row(m: ModelInstance, x_in: float, far_in: float) -> void:
+	m.node.global_position = Vector3(x_in * INCH, m.node.global_position.y, (far_in - 24.0) * INCH - SoloController.model_base_radius_m(m))
+
+
+## Co-op, a partner's Scout: the partner beside it is no enemy, the computer's unit is. The Scout stage's band marks the same.
+func test_in_coop_a_partners_scout_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	u.unit_properties["special_rules"] = ["Scout"]
+	_t.main._solo_deploy_fsm.erase("phases")
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 26.0)
+	_put(u, 0.0, 19.0)
+	assert_str(_t.main.table_deploy_break(u)).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 5.0, 26.0)
+	assert_str(_t.main.table_deploy_break(u)).contains("from Enemy — Scouts deploy over")
+	_t.main._solo_deploy_fsm["phase"] = "scout"
+	_t.main.solo_controller.human_slot = 2
+	_t.main.sync_scout_phase_overlay()
+	var marked: Array = _t.main.terrain_overlay._scout_overlay_state.get("_raw_shapes", [])
+	assert_int(marked.size()).override_failure_message("the band marks the computer's one model").is_equal(1)
+
+
+## Co-op, a partner's Vanguard placement: the same two units, the same answer.
+func test_in_coop_a_partners_vanguard_unit_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 28.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_t.toast_text()).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 4.0, 26.0)
+	_drop(u, 0.1, 19.0)
+	assert_str(_t.toast_text()).contains("\" from Enemy — Vanguard keeps it over 9\"")

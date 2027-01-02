@@ -1,7 +1,7 @@
 //! `deploy_break`: why a hand-placed unit breaks deployment (warn and allow), judged by the core for every seat type.
 
 use crate::acts::{EPOCH_104_TWO_BEARERS, EPOCH_105_ZONE_BASE_EDGE, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
-use crate::deployment::{deploy_break, vanguard_place_break, DeployArea, DeployBreak, JudgedBase, VanguardBreak};
+use crate::deployment::{deploy_break, vanguard_place_break, vanguard_place_break_by, DeployArea, DeployBreak, JudgedBase, VanguardBreak};
 use crate::objectives::Zone;
 
 const IN: f64 = crate::IN2M;
@@ -186,6 +186,29 @@ fn a_vanguard_placement_keeps_every_base_within_9_in_of_its_deployed_spot() {
     assert_eq!(vanguard_place_break(&[square], &from, &[], 9.0, NOW), None);
     let square = JudgedBase { pos: (0.0, (-18.0 + 8.5) * IN), ..square };
     assert!(matches!(vanguard_place_break(&[square], &from, &[], 9.0, NOW), Some(VanguardBreak::TooFar { .. })), "9 in to the middle of its front, more to the corner");
+}
+
+/// A joined unit whose second model has no Vanguard: it stays where it was deployed, and only the first is asked for reach
+/// and enemy gap.
+#[test]
+fn a_joined_model_without_vanguard_stays_while_the_other_moves() {
+    let from = [(0.0, -18.0 * IN), (2.0 * IN, -18.0 * IN)];
+    let may = [true, false];
+    let on = crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES;
+    // an enemy near the model that stays: it was deployed there and is asked nothing
+    let foe = [base(8.0, -18.0)];
+    let moved = [base(0.0, -10.0), base(2.0, -18.0)];
+    assert_eq!(vanguard_place_break_by(&moved, &from, &may, &[], 9.0, on), None);
+    assert_eq!(vanguard_place_break_by(&[base(-6.0, -18.0), base(2.0, -18.0)], &from, &may, &foe, 9.0, on), None);
+    assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -14.0)], &from, &may, &[], 9.0, on), Some(VanguardBreak::Fixed { model: 1 }));
+    assert!(matches!(vanguard_place_break_by(&[base(0.0, -8.0), base(2.0, -18.0)], &from, &may, &[], 9.0, on), Some(VanguardBreak::TooFar { .. })));
+    assert!(matches!(vanguard_place_break_by(&moved, &from, &may, &[base(0.0, -2.0)], 9.0, on), Some(VanguardBreak::EnemyGap { .. })));
+    // 0.30" is a move: no settling allowance for a model without the rule
+    assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -17.7)], &from, &may, &[], 9.0, on), Some(VanguardBreak::Fixed { model: 1 }));
+    // below the epoch the flags say nothing, and a missing spot drops no base from the enemy gap
+    let before = crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES - 1;
+    assert_eq!(vanguard_place_break_by(&[base(0.0, -18.0), base(2.0, -14.0)], &from, &may, &[], 9.0, before), None);
+    assert!(matches!(vanguard_place_break_by(&[base(0.0, -12.0)], &[], &[true], &[base(0.0, -6.0)], 9.0, before), Some(VanguardBreak::EnemyGap { .. })));
 }
 
 /// Over 9" from the enemy bases that count, base edge to base edge: exactly 9" is too close, and the nearest one is named.

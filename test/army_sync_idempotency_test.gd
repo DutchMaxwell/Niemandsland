@@ -63,6 +63,24 @@ func test_restore_lock_serializes_second_acquirer() -> void:
 	sm.end_restore()
 
 
+## A receive that was given up holds nothing: with its number nobody's lock is freed, whoever holds it, and a list keeps its lock
+## over the next drop as well.
+func test_the_number_of_a_given_up_receive_frees_nothing() -> void:
+	for kind: SaveManager.Restore in [SaveManager.Restore.TABLE, SaveManager.Restore.IMPORT, SaveManager.Restore.RECEIVE]:
+		for dropped: bool in [false, true]:
+			var sm: SaveManager = auto_free(SaveManager.new())
+			if dropped:
+				sm.reset_restore_lock()
+			var held: int = await sm.begin_restore(kind)
+			assert_bool(sm.restore_superseded(SaveManager.NOT_HELD)).is_true()
+			sm.end_restore(SaveManager.NOT_HELD)
+			if kind == SaveManager.Restore.IMPORT:
+				sm.reset_restore_lock()
+			assert_bool(sm.is_restore_in_flight()).override_failure_message("kind %d, dropped %s: the lock was freed" % [kind, dropped]).is_true()
+			sm.end_restore(held)
+			assert_bool(sm.is_restore_in_flight()).is_false()
+
+
 ## Soak blip: a connection drop resets the lock mid-restore; the old holder is superseded and its late
 ## end_restore must not free the lock the post-reconnect re-sync now holds (else a 3rd restore runs
 ## concurrently with the re-sync and the guest collects duplicate models).

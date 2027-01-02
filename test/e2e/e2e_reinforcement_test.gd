@@ -375,6 +375,27 @@ func test_a_fallen_hero_blocks_no_shaken_unit(whole_unit: bool, test_parameters 
 	await E2EBoot.settle(get_tree())
 
 
+## GF Ratmen Clans 3.6.1: Clan Backup belongs to the Stalkers. The fallen Clan Handler has no vote.
+func test_stalkers_get_the_same_reinforcement_for_either_owner(pid: int, test_parameters := [[1], [2]]) -> void:
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 275
+	_main.opr_army_manager.current_round = 2
+	var squad := _carrier("Stalkers", 10, pid, ["Furious", "Scurry", "Reinforcement"])
+	var hero := _reg(E2EBoot.make_unit(_main, pid, "Clan Handler", [Vector3(0.25, 0.0, 0.0)]))
+	hero.unit_properties["special_rules"] = ["Hero", "Tough(3)", "Scurry"]
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	squad.is_shaken = true
+	hero.models[0].apply_damage(hero.models[0].wounds_current)
+	if pid == 1:
+		await _main.solo_begin_reinforcement(squad)
+	else:
+		await ArrivalFacade.reinforcement_round_start(_main, 2)
+	AiActRecorder.rules_epoch = epoch
+	assert_int(SoloController.reinforcement_due_round(squad)).override_failure_message(_log_text()).is_equal(3)
+	assert_int(hero.get_alive_count()).is_zero()
+	await E2EBoot.settle(get_tree())
+
+
 func test_the_returning_copy_really_loses_the_rule() -> void:
 	var u := _carrier("Clan Rats", 3)
 	u.is_shaken = true
