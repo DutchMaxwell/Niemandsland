@@ -135,7 +135,7 @@ impl Ground {
             notes[i].push_str(&line);
         })
             .into_iter().map(|(x, z)| (x as i64, z as i64)).collect();
-        layout.log = notes.into_iter().take(layout.positions.len() + 1).filter(|s| !s.is_empty()).collect();
+        layout.log = notes.into_iter().take(layout.positions.len()).filter(|s| !s.is_empty()).collect();
         layout.placed_by.truncate(layout.positions.len());
     }
 }

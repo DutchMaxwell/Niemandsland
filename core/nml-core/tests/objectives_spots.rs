@@ -4,7 +4,7 @@
 use nml_core::acts::PENDING_EPOCH_MARKER_SPOTS as SPOTS;
 use nml_core::objectives::ground::Ground;
 use nml_core::objectives::spots::{front, mission_layout, mission_spot_refusal, MISSION_SPOTS_RULE, Seg};
-use nml_core::objectives::{self, Cells};
+use nml_core::objectives::{self, Cells, SOLO_OBJECTIVES_RULE};
 use serde_json::{json, Value};
 
 fn deployments() -> Value {
@@ -53,7 +53,21 @@ fn layout(
     d: f64,
     epoch: u32,
 ) -> Option<objectives::Layout> {
-    mission_layout(seed, id, style, cells, &empty_board(), w, d, epoch)
+    layout_for(seed, id, style, cells, w, d, [1, 2], None, &[], epoch)
+}
+fn layout_for(
+    seed: i64,
+    id: &str,
+    style: &Value,
+    cells: &Cells,
+    w: f64,
+    d: f64,
+    owners: [i64; 2],
+    defender: Option<i64>,
+    ai_slots: &[i64],
+    epoch: u32,
+) -> Option<objectives::Layout> {
+    mission_layout(seed, id, style, cells, &empty_board(), w, d, owners, defender, ai_slots, epoch)
 }
 fn egap(x: i64, z: i64, w: f64, d: f64) -> f64 {
     (w / 2.0 - x as f64)
@@ -282,9 +296,11 @@ fn below_270_and_other_missions_are_not_mine() {
         assert!(layout(11, id, &s, &cells, 72.0, 48.0, SPOTS - 1).is_none(), "{id} below 270");
         assert!(layout(11, id, &s, &cells, 72.0, 48.0, SPOTS).is_some(), "{id} at 270");
     }
-    for id in ["seize_ground", "domination", "the_raid", "ambush", "duel", "relic_hunt"] {
+    for id in ["seize_ground", "domination", "the_raid", "duel", "relic_hunt"] {
         assert!(layout(11, id, &s, &cells, 72.0, 48.0, SPOTS).is_none(), "{id} is not a printed-marker mission");
     }
+    assert!(layout(11, "ambush", &s, &cells, 72.0, 48.0, SPOTS - 1).is_none(), "ambush below 270");
+    assert!(layout(11, "ambush", &s, &cells, 72.0, 48.0, SPOTS).is_some(), "ambush at 270");
 }
 
 #[test]
@@ -320,7 +336,35 @@ fn ambush_defender_places_first_from_270_with_the_marker_log() {
     for defender in [1i64, 2] {
         let lay = objectives::generate_solo_for(31, &json!("d3+0"), &s, &cells, 72.0, 48.0, &[1, 2], None, Some(defender), SPOTS);
         assert_eq!((lay.first_placer, lay.placed_by[0]), (defender, defender));
-        assert!(lay.log[0].starts_with(MISSION_SPOTS_RULE) && lay.log[0].contains(&format!("player {defender} (defender) places first")));
-        assert_eq!(lay.log.len(), lay.positions.len() + 1);
+        assert_eq!(lay.defender_line, format!("{MISSION_SPOTS_RULE}: player {defender} (defender) places first"));
+        assert_eq!(lay.log.len(), lay.positions.len());
+        assert!(lay.log.iter().all(|line| line.starts_with(SOLO_OBJECTIVES_RULE)), "{:?}", lay.log);
+        let mut adjusted = lay.clone();
+        Ground::new(&cells, &empty_board(), &s, 72.0, 48.0).adjust_layout(&mut adjusted, &[1, 2]);
+        assert_eq!(adjusted.defender_line, lay.defender_line);
+        assert_eq!(adjusted.log.len(), adjusted.positions.len());
     }
+}
+
+#[test]
+fn owners_name_the_player_that_placed_each_marker() {
+    let s = style("front_line");
+    let cells = open();
+    let owners = [7, 9];
+    let sabotage = layout_for(4, "sabotage", &s, &cells, 72.0, 48.0, owners, None, &[], SPOTS).unwrap();
+    assert_eq!(sabotage.placed_by, vec![9, 7]);
+    assert_eq!(sabotage.positions.iter().map(|&(_, z)| z > 0).collect::<Vec<_>>(), vec![true, false]);
+    let breakthrough = layout_for(1, "breakthrough", &s, &cells, 72.0, 48.0, owners, None, &[], SPOTS).unwrap();
+    assert_eq!(breakthrough.placed_by, vec![7, 9, 7, 9]);
+    for (i, &(_, z)) in breakthrough.positions.iter().enumerate() {
+        assert_eq!(z < 0, breakthrough.placed_by[i] == 7, "marker {i}");
+    }
+    let hill = layout_for(3, "king_of_the_hill", &s, &cells, 72.0, 48.0, owners, None, &[], SPOTS).unwrap();
+    assert_eq!(hill.positions, vec![(0, 0)]);
+    assert!(owners.contains(&hill.placed_by[0]));
+    assert!(hill.log[0].contains(&format!("player {} places the table-centre marker", hill.placed_by[0])));
+    let ambush = layout_for(31, "ambush", &s, &cells, 72.0, 48.0, [2, 1], Some(1), &[1], SPOTS).unwrap();
+    assert_eq!((ambush.first_placer, ambush.placed_by[0]), (1, 1));
+    assert_eq!(ambush.defender_line, format!("{MISSION_SPOTS_RULE}: player 1 (defender) places first"));
+    assert_eq!(ambush.log.len(), ambush.placed_by.iter().filter(|&&p| p == 1).count());
 }

@@ -4643,10 +4643,9 @@ impl NmlCore {
         let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
         let ai: Vec<i64> = q["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
         let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
-        let forced = match int(&q["forced_first"]) { p if p > 0 => Some(p), _ => None };
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
         let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
-            size(1, 48.0), &ai, placer, forced, epoch);
+            size(1, 48.0), &ai, placer, None, epoch);
         if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
                 .adjust_layout(&mut lay, &ai);
@@ -5076,13 +5075,22 @@ impl NmlCore {
         let mission = data["mission"].as_str().unwrap_or("");
         let seed = data["seed"].as_i64().unwrap_or(0);
         let cells = objective_cells(&data);
-        if let Some(lay) = objectives::spots::mission_layout(seed, mission, &style, &cells, &data, w, d, epoch) {
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let owners = match data["owners"].as_array() {
+            Some(a) if a.len() == 2 => [int(&a[0]), int(&a[1])],
+            _ => [1, 2],
+        };
+        let defender = match int(&data["defender"]) { d if d > 0 => Some(d), _ => None };
+        let ai_slots: Vec<i64> = data["ai_slots"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
+        if let Some(lay) = objectives::spots::mission_layout(seed, mission, &style, &cells, &data, w, d, owners, defender,
+            &ai_slots, epoch) {
             let points: Vec<(f64, f64)> = lay.positions.iter().map(|&(x, z)| (x as f64, z as f64)).collect();
             let mut out = marker_result(points, lay.log);
             out.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
             out.set("first_placer", lay.first_placer);
             out.set("edge_margin_in", lay.edge_margin_in);
             out.set("layout_seed", lay.layout_seed);
+            out.set("defender_line", &GString::from(lay.defender_line.as_str()));
             return out;
         }
         let mut log = Vec::new();

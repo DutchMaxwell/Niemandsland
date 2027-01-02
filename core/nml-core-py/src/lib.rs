@@ -2578,12 +2578,11 @@ fn los_blocked(
 /// (single-placer slot, Smash & Grab), `ai_slots`, `rules_epoch` and `board` (the
 /// generated board's `{"tiers", "solid_cells"}`) reach `objectives::generate_solo_for`
 /// and the same `Ground::adjust_layout` step as the table's door; zero/empty/zero/None
-/// keeps the plain alternating draw. `mission` and `forced_first` reach the printed
-/// mission layout from epoch 270 (`objectives::spots::mission_layout`). Returns the same stamp `ObjectiveLayout.generate`
+/// keeps the plain alternating draw. Returns the same stamp `ObjectiveLayout.generate`
 /// returns, so the trainer can compare it field for field with the act header's
 /// `objectives` block.
 #[pyfunction]
-#[pyo3(signature = (terrain, layout_seed, count, style, table_w_in=72.0, table_d_in=48.0, placer=0, ai_slots=None, rules_epoch=0, board=None, mission=None, forced_first=None))]
+#[pyo3(signature = (terrain, layout_seed, count, style, table_w_in=72.0, table_d_in=48.0, placer=0, ai_slots=None, rules_epoch=0, board=None))]
 #[allow(clippy::too_many_arguments)]
 fn objective_layout(
     py: Python<'_>,
@@ -2597,26 +2596,12 @@ fn objective_layout(
     ai_slots: Option<Vec<i64>>,
     rules_epoch: u32,
     board: Option<&Bound<'_, PyAny>>,
-    mission: Option<&str>,
-    forced_first: Option<i64>,
 ) -> PyResult<Py<PyAny>> {
     let b = crate::board(terrain)?;
     let cells = objectives::Cells::from_terrain(&b.inner);
     let style_value = value_of(style)?;
     let ai_slots = ai_slots.unwrap_or_default();
-    let board_value = match board {
-        Some(b) if !b.is_none() => value_of(b)?,
-        _ => Value::Null,
-    };
-    let mut printed = mission.and_then(|id| {
-        objectives::spots::mission_layout(
-            layout_seed, id, &style_value, &cells, &board_value, table_w_in, table_d_in, rules_epoch,
-        )
-    });
-    let was_printed = printed.is_some();
-    let mut lay = match printed.take() {
-        Some(lay) => lay,
-        None => objectives::generate_solo_for(
+    let mut lay = objectives::generate_solo_for(
         layout_seed,
         &value_of(count)?,
         &style_value,
@@ -2625,11 +2610,14 @@ fn objective_layout(
         table_d_in,
         &ai_slots,
         (placer > 0).then_some(placer),
-        forced_first,
+        None,
         rules_epoch,
-    ),
-    };
-    if !was_printed && rule_on(rules_epoch, nmlcore::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
+    );
+    if rule_on(rules_epoch, nmlcore::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
+        let board_value = match board {
+            Some(b) if !b.is_none() => value_of(b)?,
+            _ => Value::Null,
+        };
         objectives::ground::Ground::new(&cells, &board_value, &style_value, table_w_in, table_d_in)
             .adjust_layout(&mut lay, &ai_slots);
     }
@@ -3415,7 +3403,6 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT)?;
     m.add("EPOCH_199_MARK_GRANTS", nmlcore::acts::EPOCH_199_MARK_GRANTS)?;
     m.add("EPOCH_191_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES)?;
-    m.add("PENDING_EPOCH_MARKER_SPOTS", nmlcore::acts::PENDING_EPOCH_MARKER_SPOTS)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;
     // Rules 3.6 (MOR-19b): the py-side band fold's gate for Ethereal's optional placement.

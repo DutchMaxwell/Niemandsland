@@ -328,12 +328,6 @@ def _smash_grab_layout(terrain: dict[str, Any] | None, layout_seed: int, count: 
     )
 
 
-def _ambush_layout(terrain: dict[str, Any] | None, layout_seed: int, count: Any, rules_epoch: int, defender: int) -> dict[str, Any]:
-    """From rules epoch 270: Ambush's defender places first, handed to the core as `forced_first`."""
-    return nml_core.objective_layout(terrain, layout_seed, count, FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,
-                                     rules_epoch=rules_epoch, mission="ambush", forced_first=defender)
-
-
 def _phase_args(mission_def: dict[str, Any], attacker: int, repo_root: str | Path,
                 extra_styles: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """D7b: the mission's `deploy_phases` (`[[role, share, style_id], ..]`) as `nml_core.deploy_phased`
@@ -1154,12 +1148,6 @@ FRONT_LINE_ZONES = {
         "2": [[[-36, 12], [36, 12], [36, 24], [-36, 24]]],
     }
 }
-
-#: The six missions whose printed marker spots the core lays from epoch 270.
-PRINTED_MARKER_MISSIONS = (
-    "breakthrough", "headquarters", "king_of_the_hill",
-    "mosh_pit", "sabotage", "demolition",
-)
 
 
 @contextlib.contextmanager
@@ -3542,7 +3530,7 @@ def _play_game(
     # core_selfplay.gd:176 — three markers on the centre line, 16" apart.
     eff_objectives = resolve_objectives(objectives)
     objective_layout: dict[str, Any] | None = None
-    smash_deferred = ambush_deferred = False
+    smash_deferred = False
     if eff_objectives in ("rulebook", "doctrine"):
         # D8a: the same layout the table places for this seed. The board is the very
         # `terrain` object the act header carries, so the legality test sees the same
@@ -3590,32 +3578,20 @@ def _play_game(
         # R2 — the SELECTED mission's own catalog layout (mission_catalog.gd:78-112,
         # ported to `objectives::marker_positions`). "alternate" keeps the D3+2
         # rulebook draw above; the other three modes are deterministic geometry.
-        mission_def = resolve_mission(mission, repo_root)
-        mk_spec = mission_def.get("markers", {})
+        mk_spec = resolve_mission(mission, repo_root).get("markers", {})
         mk_placement = str(mk_spec.get("placement", "alternate"))
         if mk_placement == "alternate":
             if str(mk_spec.get("placer", "")) == "defender" \
                     and rules_epoch >= nml_core.EPOCH_191_SMASH_GRAB_DEFENDER_PLACES:
                 smash_deferred = True
-            if mission == "ambush" and rules_epoch >= nml_core.PENDING_EPOCH_MARKER_SPOTS:
-                ambush_deferred = True
             draw = nml_core.objective_layout(terrain, lay, mk_spec.get("count", "d3+2"), FRONT_LINE_ZONES)
             objective_layout = draw
             positions = draw["positions"]
         else:
-            if rules_epoch >= nml_core.PENDING_EPOCH_MARKER_SPOTS and mission in PRINTED_MARKER_MISSIONS:
-                style = resolve_zone_style(mission_def, repo_root) or FRONT_LINE_ZONES
-                draw = nml_core.objective_layout(
-                    terrain, lay, mk_spec.get("count", 2), style, TABLE_W_IN, TABLE_D_IN,
-                    rules_epoch=rules_epoch, mission=mission,
-                )
-                positions = draw["positions"]
-                objective_layout = draw
-            else:
-                positions = nml_core.mission_marker_positions(
-                    mk_placement, float(mk_spec.get("edge_in", 12.0)), FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,
-                )
-                objective_layout = {"mode": "mission", "placement": mk_placement, "positions": positions}
+            positions = nml_core.mission_marker_positions(
+                mk_placement, float(mk_spec.get("edge_in", 12.0)), FRONT_LINE_ZONES, TABLE_W_IN, TABLE_D_IN,
+            )
+            objective_layout = {"mode": "mission", "placement": mk_placement, "positions": positions}
         objectives = [
             [f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)] for x, z in positions
         ]
@@ -3708,11 +3684,6 @@ def _play_game(
                     [f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)]
                     for x, z in objective_layout["positions"]
                 ]
-        if ambush_deferred:
-            defender = 3 - _ai_attacker(mission_def0, opener)
-            objective_layout = _ambush_layout(terrain, lay, mission_def0.get("markers", {}).get("count", "d3+0"),
-                                              rules_epoch, defender)
-            objectives = [[f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)] for x, z in objective_layout["positions"]]
         reserve_flags, reserve_cfg = _reserve_args(mission_def0, _ai_attacker(mission_def0, opener))
         vip = _vip_setup(mission_def0, _ai_attacker(mission_def0, opener), terrain, lay, rules_epoch)
         if vip:  # D14.4b: the VIP marker and its disc zone exist before the first unit is placed
@@ -3793,15 +3764,6 @@ def _play_game(
         right = drng.randi_range(1, 6)
         opener = 1 if left >= right else 2
     attacker = _ai_attacker(mission_def, opener)
-    if ambush_deferred and not arena and attacker:
-        defender = 3 - attacker
-        objective_layout = _ambush_layout(terrain, lay, mk_spec.get("count", "d3+0"), rules_epoch, defender)
-        objectives = [[f32(float(x) * IN2M), 0.0, f32(float(z) * IN2M)] for x, z in objective_layout["positions"]]
-        for obj, pos in zip(plain["objectives"], objectives):
-            obj["pos"] = pos
-        state = core.state_of(plain)
-        if eff_los:
-            state = core.restamp_los(state)
     if smash_deferred and not arena and attacker:
         defender = 3 - attacker
         objective_layout = _smash_grab_layout(

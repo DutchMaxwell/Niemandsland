@@ -317,7 +317,7 @@ func _run() -> void:
 		SoloController.mission_reset(str(mission.get("scoring", "end")),
 			(mission.get("vp", {}) as Dictionary), mmeta)
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")))
-		var resolved: Array = main.mission_markers(mission, style, 0, _mission_id)   # the game's own core placement
+		var resolved: Array = main.mission_markers(mission, style)   # the game's own core placement
 		if not resolved.is_empty():
 			objectives_in = []
 			for rp in resolved:

@@ -1,12 +1,12 @@
 //! Mission objective-marker spots. Coordinates are integer table-centred inches; "over 9\"" is strict.
 #![allow(clippy::too_many_arguments)]
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::rng::GodotRng;
 
 use super::ground::Ground;
-use super::{in_zone, roll_off, zones_of_list, Cells, Layout, Zone};
+use super::{first_owner, in_zone, other_owner, roll_off, zone_of_owner, zones_of_list, Cells, Layout, Zone};
 
 /// The battle-log rule name for a mission marker spot.
 pub const MISSION_SPOTS_RULE: &str = "Missions: Objective Marker Spots";
@@ -179,7 +179,8 @@ impl Frame {
 /// Answers why a spot is refused against a parsed frame and the table's ground; none accepts it.
 fn refusal(
     id: &str,
-    side: i64,
+    zone: i64,
+    owner: i64,
     x: i64,
     z: i64,
     placed: &[(i64, i64, i64)],
@@ -189,12 +190,12 @@ fn refusal(
     if let Some(why) = ground.blocked_at(x as f64, z as f64) { return Some(why); }
     match rule(id) {
         1 => {
-            if !frame.side(side).iter().any(|q| in_zone(x, z, q)) { return Some("outside the own deployment zone"); }
-            let segs = frame.front(side);
+            if !frame.side(zone).iter().any(|q| in_zone(x, z, q)) { return Some("outside the own deployment zone"); }
+            let segs = frame.front(zone);
             if segs.is_empty() || segs.iter().map(|&(a, b)| pseg(x as f64, z as f64, a, b)).fold(f64::INFINITY, f64::min) <= 9.0 {
                 return Some("not over 9\" behind the own front line");
             }
-            if placed.iter().any(|&(px, pz, owner)| owner == side && (x - px) * (x - px) + (z - pz) * (z - pz) <= 81) {
+            if placed.iter().any(|&(px, pz, o)| o == owner && (x - px) * (x - px) + (z - pz) * (z - pz) <= 81) {
                 return Some("within 9\" of the own other marker");
             }
             None
@@ -206,7 +207,7 @@ fn refusal(
             (egap(x, z, frame.w, frame.d) <= 9.0).then_some("not over 9\" from every table edge")
         }
         3 => {
-            let on_line = frame.front(side).iter().any(|&(a, b)| {
+            let on_line = frame.front(zone).iter().any(|&(a, b)| {
                 let straight = (a[0] - b[0]).abs() < 1e-9 || (a[1] - b[1]).abs() < 1e-9;
                 pseg(x as f64, z as f64, a, b) <= if straight { 1e-6 } else { 0.5 }
             });
@@ -220,13 +221,14 @@ fn refusal(
 /// Answers why a player may not place a marker at this spot for one of the six printed missions.
 pub fn mission_spot_refusal(id: &str, side: i64, x: i64, z: i64, placed: &[(i64, i64, i64)], style: &Value,
     ground: &Ground, w: f64, d: f64) -> Option<&'static str> {
-    refusal(id, side, x, z, placed, &Frame::new(style, w, d), ground)
+    refusal(id, side, side, x, z, placed, &Frame::new(style, w, d), ground)
 }
 
 /// Answers every whole-inch spot an automatic marker may use, including the one-inch edge clearance.
 fn legal_spots(
     id: &str,
-    side: i64,
+    zone: i64,
+    owner: i64,
     placed: &[(i64, i64, i64)],
     frame: &Frame,
     ground: &Ground,
@@ -234,7 +236,7 @@ fn legal_spots(
     let (wx, wz) = ((frame.w / 2.0).floor() as i64, (frame.d / 2.0).floor() as i64);
     let mut out = Vec::new();
     for x in -wx..=wx { for z in -wz..=wz {
-        if egap(x, z, frame.w, frame.d) >= AUTO_EDGE_IN && refusal(id, side, x, z, placed, frame, ground).is_none() {
+        if egap(x, z, frame.w, frame.d) >= AUTO_EDGE_IN && refusal(id, zone, owner, x, z, placed, frame, ground).is_none() {
             out.push((x, z));
         }
     } }
@@ -242,47 +244,48 @@ fn legal_spots(
 }
 
 /// Answers the seeded automatic layout for one of the six printed missions.
-fn fixed_layout(seed: i64, id: &str, style: &Value, ground: &Ground, w: f64, d: f64) -> Layout {
+fn fixed_layout(seed: i64, id: &str, style: &Value, ground: &Ground, w: f64, d: f64, owners: [i64; 2]) -> Layout {
     let mut rng = GodotRng::new(seed);
     let frame = Frame::new(style, w, d);
-    let (mut positions, mut placed_by, mut owners, mut log) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut positions, mut placed_by, mut placed_owners, mut log) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let pick = |spots: &[(i64, i64)], rng: &mut GodotRng| spots[rng.randi_range(0, spots.len() as i64 - 1) as usize];
     let mut count_roll = 0;
     let first_placer;
     match rule(id) {
         1 => {
             count_roll = 4;
-            first_placer = roll_off(&mut rng);
+            first_placer = first_owner(owners, roll_off(&mut rng));
             let mut made = [0i64, 0i64];
             for i in 0..4 {
-                let side = if i % 2 == 0 { first_placer } else { 3 - first_placer };
+                let owner = if i % 2 == 0 { first_placer } else { other_owner(owners, first_placer) };
+                let zone = zone_of_owner(owners, owner);
                 let placed: Vec<(i64, i64, i64)> =
-                    positions.iter().zip(owners.iter()).map(|(&(x, z), &o)| (x, z, o)).collect();
-                let spots = legal_spots(id, side, &placed, &frame, ground);
-                made[(side - 1) as usize] += 1;
-                let marker_no = made[(side - 1) as usize];
+                    positions.iter().zip(placed_owners.iter()).map(|(&(x, z), &o)| (x, z, o)).collect();
+                let spots = legal_spots(id, zone, owner, &placed, &frame, ground);
+                made[(zone - 1) as usize] += 1;
+                let marker_no = made[(zone - 1) as usize];
                 if spots.is_empty() {
                     log.push(format!(
-                        "{MISSION_SPOTS_RULE}: player {side} cannot place marker {marker_no} of 2: no legal spot (own zone, > 9\" behind front line, > 9\" from own other, solid ground)"
+                        "{MISSION_SPOTS_RULE}: player {owner} cannot place marker {marker_no} of 2: no legal spot (own zone, > 9\" behind front line, > 9\" from own other, solid ground)"
                     ));
                     continue;
                 }
                 let p = pick(&spots, &mut rng);
                 log.push(format!(
-                    "{MISSION_SPOTS_RULE}: player {side} places marker {marker_no} of 2 at ({}\", {}\")",
+                    "{MISSION_SPOTS_RULE}: player {owner} places marker {marker_no} of 2 at ({}\", {}\")",
                     p.0, p.1
                 ));
                 positions.push(p);
-                placed_by.push(side);
-                owners.push(side);
+                placed_by.push(owner);
+                placed_owners.push(owner);
             }
         }
         2 => {
             count_roll = 1;
-            first_placer = roll_off(&mut rng);
-            let centre = refusal(id, 0, 0, 0, &[], &frame, ground).is_none().then_some((0, 0));
+            first_placer = first_owner(owners, roll_off(&mut rng));
+            let centre = refusal(id, 0, 0, 0, 0, &[], &frame, ground).is_none().then_some((0, 0));
             let spot = centre.or_else(|| {
-                let spots = legal_spots(id, 0, &[], &frame, ground);
+                let spots = legal_spots(id, 0, 0, &[], &frame, ground);
                 (!spots.is_empty()).then(|| pick(&spots, &mut rng))
             });
             if let Some(p) = spot {
@@ -292,7 +295,7 @@ fn fixed_layout(seed: i64, id: &str, style: &Value, ground: &Ground, w: f64, d: 
                 ));
                 positions.push(p);
                 placed_by.push(first_placer);
-                owners.push(first_placer);
+                placed_owners.push(first_placer);
             } else {
                 log.push(format!(
                     "{MISSION_SPOTS_RULE}: player {first_placer} cannot place the marker: no legal spot (> 9\" from both zones and every table edge, solid ground)"
@@ -301,39 +304,40 @@ fn fixed_layout(seed: i64, id: &str, style: &Value, ground: &Ground, w: f64, d: 
         }
         3 => {
             count_roll = 2;
-            first_placer = roll_off(&mut rng);
+            first_placer = first_owner(owners, roll_off(&mut rng));
             for i in 0..2 {
-                let side = if i == 0 { first_placer } else { 3 - first_placer };
+                let owner = if i == 0 { first_placer } else { other_owner(owners, first_placer) };
+                let zone = zone_of_owner(owners, owner);
                 let placed: Vec<(i64, i64, i64)> =
-                    positions.iter().zip(owners.iter()).map(|(&(x, z), &o)| (x, z, o)).collect();
-                let Some((a, b)) = longest_front(frame.front(side)) else {
+                    positions.iter().zip(placed_owners.iter()).map(|(&(x, z), &o)| (x, z, o)).collect();
+                let Some((a, b)) = longest_front(frame.front(zone)) else {
                     log.push(format!(
-                        "{MISSION_SPOTS_RULE}: player {side} cannot place the marker: no front line for the zone"
+                        "{MISSION_SPOTS_RULE}: player {owner} cannot place the marker: no front line for the zone"
                     ));
                     continue;
                 };
                 let t = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
-                let best = legal_spots(id, side, &placed, &frame, ground).into_iter().min_by(|p, q| {
+                let best = legal_spots(id, zone, owner, &placed, &frame, ground).into_iter().min_by(|p, q| {
                     let dist = |v: &(i64, i64)| (v.0 as f64 - t.0).powi(2) + (v.1 as f64 - t.1).powi(2);
                     dist(p).total_cmp(&dist(q)).then(p.cmp(q))
                 });
                 if let Some(p) = best {
                     log.push(format!(
-                        "{MISSION_SPOTS_RULE}: player {side} places the front-line marker at ({}\", {}\")",
+                        "{MISSION_SPOTS_RULE}: player {owner} places the front-line marker at ({}\", {}\")",
                         p.0, p.1
                     ));
                     positions.push(p);
-                    placed_by.push(side);
-                    owners.push(side);
+                    placed_by.push(owner);
+                    placed_owners.push(owner);
                 } else {
                     log.push(format!(
-                        "{MISSION_SPOTS_RULE}: player {side} cannot place the marker: no legal spot on the own front line (> 9\" from the table edge, solid ground)"
+                        "{MISSION_SPOTS_RULE}: player {owner} cannot place the marker: no legal spot on the own front line (> 9\" from the table edge, solid ground)"
                     ));
                 }
             }
         }
         _ => {
-            first_placer = 1;
+            first_placer = owners[0];
         }
     }
     Layout {
@@ -345,6 +349,7 @@ fn fixed_layout(seed: i64, id: &str, style: &Value, ground: &Ground, w: f64, d: 
         placed_by,
         swept: 0,
         log,
+        defender_line: String::new(),
     }
 }
 
@@ -358,11 +363,23 @@ pub fn mission_layout(
     board: &Value,
     w: f64,
     d: f64,
+    owners: [i64; 2],
+    defender: Option<i64>,
+    ai_slots: &[i64],
     epoch: u32,
 ) -> Option<Layout> {
-    if !crate::acts::rule_on(epoch, crate::acts::PENDING_EPOCH_MARKER_SPOTS) || rule(id) == 0 {
+    if !crate::acts::rule_on(epoch, crate::acts::PENDING_EPOCH_MARKER_SPOTS) {
         return None;
     }
     let ground = Ground::new(cells, board, style, w, d);
-    Some(fixed_layout(seed, id, style, &ground, w, d))
+    if id == "ambush" {
+        let forced = defender.filter(|d| owners.contains(d));
+        let mut lay = super::generate_solo_owned(seed, &json!("d3+0"), style, cells, w, d, ai_slots, None, forced, owners, epoch);
+        ground.adjust_layout(&mut lay, ai_slots);
+        return Some(lay);
+    }
+    if rule(id) == 0 {
+        return None;
+    }
+    Some(fixed_layout(seed, id, style, &ground, w, d, owners))
 }
