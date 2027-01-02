@@ -282,6 +282,122 @@ func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, tes
 		assert_str(_t.main._solo_phase_zone_violation(u)).contains("from where it was deployed")
 
 
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_the_first_deployment_to_the_tray(
+		computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	u.unit_properties[FROM] = _stands(u)   # a loaded deployment with no record of an empty origin
+	_says(2, u, null)   # an unknown origin is measured on the host's table
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+	_t.net.wire.clear()
+	_put(u, 32.0, 12.0)
+	_says(2, u, null)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	assert_array(_told(u)).is_equal([[null, 0]])
+
+
+## After advancing 6" from A, deploy again at B. Taking back B returns the figure to its advance, still measured from A.
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_a_second_deployment_after_advancing(
+		computer: bool, reload: bool, test_parameters := [[true, false], [false, false], [true, true], [false, true]]) -> void:
+	var u := await _room(computer)
+	_says(2, u, _stands(u))
+	var a: Array = _told(u).back()[0]
+	_put(u, 0.0, 18.0)
+	var advanced := _stands(u)
+	if reload:   # load a new unit at the same figure, with the saved origin and no previous messages
+		var figure: Node3D = u.models[0].node
+		u = GameUnit.from_dict(JSON.parse_string(JSON.stringify(u.to_dict())))
+		_t.main.opr_army_manager.game_units[u.unit_id] = u
+		u.models[0].node = figure
+		figure.set_meta("game_unit", u)
+		figure.set_meta("model_instance", u.models[0])
+		a = u.unit_properties[FROM]
+	_put(u, 8.0, 12.0)
+	_says(2, u, _stands(u))
+	assert_array(u.unit_properties[FROM]).is_equal(_stands(u))
+	_t.net.wire.clear()
+	_put(u, 0.0, 18.0)
+	_says(2, u, a.duplicate(true))
+	assert_array(_stands(u)).is_equal(advanced)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	assert_array(_told(u)).is_equal([[a, 0]])
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
+	var reply: Variant = _told(u).back()[0]
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	u.unit_properties.erase(FROM)
+	_says(1, u, reply)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	_put(u, 0.0, 24.0)
+	assert_str(VanguardPlacement.new(_t.main).verdict(u, "outside")).contains(
+		"reaches %.1f\" from where it was deployed" % (12.0 + _radius_in(u)))
+
+
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_two_deployments_then_deploys_at_the_same_spot(
+		computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	var a := _stands(u)
+	_says(2, u, a)
+	_put(u, 8.0, 12.0)
+	_says(2, u, _stands(u))
+	_put(u, 0.0, 12.0)
+	_says(2, u, a)
+	assert_array(u.unit_properties[FROM]).is_equal(a)
+	_put(u, 32.0, 12.0)
+	_says(2, u, null)
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	_t.net.wire.clear()
+	_put(u, 0.0, 12.0)
+	_says(2, u, _stands(u))
+	assert_array(u.unit_properties[FROM]).is_equal(a)
+	assert_array(_told(u)).is_equal([[a, 0]])
+
+
+## Even the initial empty origin counts. Sort Table, a fresh guide and battle start all end that history.
+@warning_ignore('unused_parameter')
+func test_a_guest_can_only_restore_origins_from_this_deployment(
+		reset: String, test_parameters := [["sort"], ["forget"], ["battle"]]) -> void:
+	var u := await _room(true)
+	var a := _stands(u)
+	_says(2, u, a)
+	_says(2, u, null)
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	match reset:
+		"sort": u.reset_to_import_state()
+		"forget": VanguardPlacement.new(_t.main).forget()
+		"battle": VanguardPlacement.new(_t.main).close()
+	_drop(u, 8.0, 12.0)   # the host establishes a fresh origin
+	assert_array(u.unit_properties[FROM]).is_equal(_stands(u))
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+	_says(2, u, null)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+
+
+## Even in shared zones a guest cannot name an earlier origin for the host's unit.
+@warning_ignore('unused_parameter')
+func test_a_guest_cannot_take_back_the_hosts_deployment(computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	u.unit_properties["player_id"] = 1
+	_t.net.broadcast_unit_property(u, FROM, null)
+	_drop(u, 0.0, 12.0)
+	var a: Array = _told(u).back()[0]
+	_drop(u, 8.0, 12.0)
+	var b: Array = _told(u).back()[0]
+	assert_array(b).is_not_equal(a)
+	_t.net.wire.clear()
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(b)
+	_says(2, u, null)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(b)
+	assert_array(_told(u)).is_equal([[b, 0], [b, 0]])
+
+
 ## Somebody drags the unit of another person. In a room with a computer seat the zones are the room's, and it counts. Between two people
 ## this table knows its own player's edge alone, so it writes no spot and says none.
 @warning_ignore('unused_parameter')
@@ -585,3 +701,36 @@ func test_the_computer_leaves_a_mixed_joined_unit_where_it_was_deployed(timeout 
 
 func _in_row(m: ModelInstance, x_in: float, far_in: float) -> void:
 	m.node.global_position = Vector3(x_in * INCH, m.node.global_position.y, (far_in - 24.0) * INCH - SoloController.model_base_radius_m(m))
+
+
+## Co-op, a partner's Scout: the partner beside it is no enemy, the computer's unit is. The Scout stage's band marks the same.
+func test_in_coop_a_partners_scout_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	u.unit_properties["special_rules"] = ["Scout"]
+	_t.main._solo_deploy_fsm.erase("phases")
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 26.0)
+	_put(u, 0.0, 19.0)
+	assert_str(_t.main.table_deploy_break(u)).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 5.0, 26.0)
+	assert_str(_t.main.table_deploy_break(u)).contains("from Enemy — Scouts deploy over")
+	_t.main._solo_deploy_fsm["phase"] = "scout"
+	_t.main.solo_controller.human_slot = 2
+	_t.main.sync_scout_phase_overlay()
+	var marked: Array = _t.main.terrain_overlay._scout_overlay_state.get("_raw_shapes", [])
+	assert_int(marked.size()).override_failure_message("the band marks the computer's one model").is_equal(1)
+
+
+## Co-op, a partner's Vanguard placement: the same two units, the same answer.
+func test_in_coop_a_partners_vanguard_unit_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 28.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_t.toast_text()).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 4.0, 26.0)
+	_drop(u, 0.1, 19.0)
+	assert_str(_t.toast_text()).contains("\" from Enemy — Vanguard keeps it over 9\"")

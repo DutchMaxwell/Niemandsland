@@ -64,6 +64,48 @@ func test_the_rolled_inches_come_on_top_of_the_six(seat: String, sys: String, fa
 	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
 
 
+## Rush towards a wood: the clear approach is legal under Rush (limit 12), in one motion and in two drags; the core keeps
+## the clear beginning and the table neither clamps it nor reports the refused probe's 6.
+func test_rush_towards_a_wood_keeps_the_clear_approach() -> void:
+	for two_drags: bool in [false, true]:
+		_t = await SkirmishTable.boot(self, "H")
+		_t.need_epoch(NEW)
+		var u := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {})
+		_t.unit("gff", 2, "Foe", 1, 3, 0.0, 20.0)
+		(u.models[0] as ModelInstance).node.add_to_group("miniature")
+		_forest([1.5, 4.5])
+		assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+		var model: ModelInstance = u.models[0]
+		if two_drags:
+			await _t.walk(u, 2.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("first drag: %s" % [_t.lines]).is_equal_approx(2.0, 0.06)
+			await _t.walk(u, 9.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("second drag: %s" % [_t.lines]).is_equal_approx(9.37, 0.06)
+			assert_str(_t.main.distance_label.text).override_failure_message("second drag shows: %s" % [_t.main.distance_label.text]).starts_with('7.4"')
+		else:
+			await _t.walk(u, 11.0, 0.0, CoreActivation.CAP_RUSH)
+			assert_float(_x(model)).override_failure_message("one motion: %s" % [_t.lines]).is_equal_approx(9.37, 0.06)
+			assert_str(_t.main.distance_label.text).override_failure_message("one motion shows: %s" % [_t.main.distance_label.text]).starts_with('9.4"')
+		assert_float(_cap).override_failure_message("cap: %s" % [_t.lines]).is_equal_approx(12.0 if not two_drags else 10.0, 0.01)
+		var recorded: float = _t.main.move_trails.ledger.travel_inches(1, u.unit_id, int(model.node.get_meta("network_id")))
+		assert_float(recorded).override_failure_message("ledger records: %s" % [_t.lines]).is_equal_approx(9.37, 0.08)
+		_t.teardown()
+		_t = null
+
+
+## The core's 0.01" trail tolerance: an answer whose used is 1e-7" over its limit still reads as nothing left.
+func test_a_used_a_hair_over_the_limit_reads_nothing_left() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var squad := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {})
+	var model: ModelInstance = squad.models[0]
+	var om: ObjectManager = _t.main.object_manager
+	om._drag_start_positions[model.node] = model.node.global_position
+	var answer := {"why": "difficult", "used": 8.0000001, "limit": 8.0,
+		"model": {"unit": squad.unit_id, "index": 0}}
+	assert_str(om._drag_price_reason(squad, answer)).is_equal("Difficult terrain: 0.0\" left")
+	om._drag_start_positions.clear()
+
+
 func test_an_older_game_keeps_the_six() -> void:
 	var went := await _rush("H", "gff", "human_inquisition", [-4.5, -1.5, 1.5], NEW - 1)
 	assert_float(went[1]).override_failure_message("rolled %s: %s" % [went[0], _t.lines]).is_equal_approx(6.0, 0.06)
@@ -108,7 +150,7 @@ func test_a_charge_has_six_inches_after_the_roll(seat: String, epoch: int, fight
 
 ## Two models that rolled and a joined Hero who did not, all in a line across the way, the wood 4" ahead of them. Their bases do not
 ## touch: a drop pushes overlapping ones apart, and that little way counts as walked.
-func _squad_and_hero(sys: String, faction: String) -> Array:
+func _squad_and_hero(sys: String, faction: String, roll_in: int = 4) -> Array:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(NEW)
 	var squad := _t.unit(sys, 1, "Runner", 2, 3, START, 0.0, {}, ["Bounding"])
@@ -121,9 +163,15 @@ func _squad_and_hero(sys: String, faction: String) -> Array:
 		all[i].node.add_to_group("miniature")
 		all[i].node.global_position.z = i * 1.3 * INCH
 	_forest([-4.5, -1.5, 1.5])
+	# Bounding draws its D3+1 on the solo controller's rng (next_dice seeds only the tray): pin the face that rolls roll_in inches.
+	var die := RandomNumberGenerator.new()
+	die.seed = 1
+	while die.randi_range(1, 3) != roll_in - 1:
+		die.seed += 1
+	_t.main.solo_controller._rng.seed = die.seed
 	assert_bool(await _t.start(squad)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
 	var rolled := CoreActivation.rolled_inches(squad)
-	assert_bool(rolled > 0.0).override_failure_message("fixture: nothing rolled: %s" % [_t.lines]).is_true()
+	assert_bool(is_equal_approx(rolled, float(roll_in))).override_failure_message("fixture: rolled %.0f, wanted %d: %s" % [rolled, roll_in, _t.lines]).is_true()
 	assert_dict(CoreActivation.start_inches(squad)).override_failure_message("fixture: the Hero rolled too").is_equal({squad.unit_id: rolled})
 	return [squad, hero, rolled]
 
@@ -158,15 +206,144 @@ func test_a_hero_who_walked_does_not_shorten_the_squad() -> void:
 	_assert_went(f[0], f[2] + 6.0, f[1], 6.0)
 
 
-## The Hero has gone 7" beside the wood and is in the hand when the squad gets there: nothing is left, so the hand goes no further, with
-## the first move of the mouse as with the next.
-func test_a_hand_with_nothing_left_stops_at_the_wood() -> void:
+## The Hero has walked beside the wood, further than Difficult terrain allows. While the squad is dragged into it, the ruler names him,
+## whichever band is chosen; the drop in front of the wood is accepted without a refusal line, and a squad that stays out hears nothing.
+func test_the_ruler_names_a_hero_who_has_walked_too_far(cap: int, x_in: float, held: bool, test_parameters := [
+		[CoreActivation.CAP_RUSH, 5.0, true], [CoreActivation.CAP_ADVANCE, 5.0, true], [CoreActivation.CAP_RUSH, 2.0, false]]) -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition")
+	var squad: GameUnit = f[0]
+	var hero: GameUnit = f[1]
+	await _t.walk(squad, -7.0, 0.0, CoreActivation.CAP_RUSH, hero.models)
+	_assert_went(squad, 0.0, hero, -7.0)
+	_said = ""
+	await _t.walk(squad, x_in, 0.0, cap, squad.models)
+	var want := ""
+	if held:
+		want = "Difficult terrain: Captain has already moved 7.0\", the limit is 6.0\"" \
+				if cap == CoreActivation.CAP_RUSH else "Captain has already moved 7.0\", the limit is 6.0\""
+	assert_str(_said).override_failure_message("'%s' %s" % [_said, _t.lines]).is_equal(want)
+	assert_int(_t.count("Captain: a model moved 7.0\" - the Rush allowance is 6.0\" in Difficult terrain.")).override_failure_message(
+		"%s" % [_t.lines]).is_equal(0)
+	if held and cap == CoreActivation.CAP_RUSH:
+		assert_float(_x(squad.models[0])).override_failure_message("%s" % [_t.lines]).is_equal_approx(4.0, 0.06)
+
+
+## The squad is drawn into the wood and out again before the drop: the ruler takes the Hero's name back.
+func test_the_name_goes_with_the_way_out_of_the_wood() -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition")
+	await _t.walk(f[0], -7.0, 0.0, CoreActivation.CAP_RUSH, f[1].models)
+	var om: ObjectManager = _t.main.object_manager
+	om.set_movement_cap(CoreActivation.CAP_RUSH)
+	om.select_objects(f[0].models.map(func(m: ModelInstance) -> Node3D: return m.node))
+	var from: Vector3 = f[0].models[0].node.global_position
+	var at := func(x_in: float) -> Vector2:
+		return _t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.z))
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(5.0))
+	assert_str(_said).contains("Captain has already moved 7.0\"")
+	om._update_drag(at.call(1.0))
+	assert_str(_said).not_contains("Captain")
+	om._update_drag(at.call(5.0))
+	assert_str(_said).contains("Captain has already moved 7.0\"")
+	om._cancel_drag()
+
+
+## Undo after the held drag is cancelled restores the Hero and removes the trail the pickup would have counted.
+func test_undo_after_the_drag_is_cancelled_clears_the_hero() -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition")
+	var squad: GameUnit = f[0]
+	var hero: GameUnit = f[1]
+	await _t.walk(squad, -7.0, 0.0, CoreActivation.CAP_RUSH, hero.models)
+	var om: ObjectManager = _t.main.object_manager
+	om.set_movement_cap(CoreActivation.CAP_RUSH)
+	om.select_objects(squad.models.map(func(m: ModelInstance) -> Node3D: return m.node))
+	var from: Vector3 = squad.models[0].node.global_position
+	var at := func(x_in: float) -> Vector2:
+		return _t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.z))
+	om._start_dragging(at.call(0.0))
+	om._cancel_drag()
+	_t.main._undo()
+	_assert_went(squad, 0.0, hero, 0.0)
+	om.select_objects(squad.models.map(func(m: ModelInstance) -> Node3D: return m.node))
+	_said = ""
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(9.0))
+	assert_str(_said).not_contains("Captain")
+	om._cancel_drag()
+
+
+## One drag into the wood and back to its origin: the limit goes too, and the hand reaches the full Rush away from the wood.
+func test_into_the_wood_and_back_out_restores_the_full_rush() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(NEW)
+	var u := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {})
+	(u.models[0] as ModelInstance).node.add_to_group("miniature")
+	_t.unit("gff", 2, "Foe", 1, 3, 0.0, 20.0)
+	_forest([-4.5, -1.5, 1.5])
+	assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	var om: ObjectManager = _t.main.object_manager
+	var node: Node3D = u.models[0].node
+	om.set_movement_cap(CoreActivation.CAP_RUSH)
+	om.select_objects([node])
+	var from: Vector3 = node.global_position
+	var at := func(x_in: float) -> Vector2:
+		return _t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.z))
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(9.0))
+	assert_str(_said).contains("Difficult terrain")
+	om._update_drag(at.call(0.0))
+	assert_str(_said).not_contains("Difficult terrain")
+	om._update_drag(at.call(-12.0))
+	assert_str(_said).not_contains("Difficult terrain")
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(-12.0, 0.08)
+	om._cancel_drag()
+
+
+## A motion cut at 6" before the wood shows the limit of the way actually taken, not the wood the proposed way would cross.
+func test_a_motion_cut_before_the_wood_shows_the_limit_of_the_way_taken() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(NEW)
+	var u := _t.unit("gff", 1, "Runner", 1, 3, START, 0.0, {})
+	(u.models[0] as ModelInstance).node.add_to_group("miniature")
+	_t.unit("gff", 2, "Foe", 1, 3, 0.0, 20.0)
+	_forest([0.0, 3.0, 6.0])
+	assert_bool(await _t.start(u)).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	var om: ObjectManager = _t.main.object_manager
+	var node: Node3D = u.models[0].node
+	om.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	om.select_objects([node])
+	var from: Vector3 = node.global_position
+	var at := func(x_in: float) -> Vector2:
+		return _t.main.get_viewport().get_camera_3d().unproject_position(Vector3(from.x + x_in * INCH, 0.0, from.z))
+	om._start_dragging(at.call(0.0))
+	om._update_drag(at.call(10.0))
+	assert_float((node.global_position.x - from.x) / INCH).override_failure_message("%s" % [_t.lines]).is_equal_approx(6.0, 0.08)
+	assert_str(_said).is_equal("")
+	om._cancel_drag()
+
+
+## The Hero has gone 7" beside the wood and is in the hand when the squad gets there: the hand takes the way to the wood's edge,
+## and the ruler names him by his whole walk. Roll 4: the Runner's own 4" are stripped before the wood test and reach the edge
+## itself, so the Captain (7" walked, no roll) holds the hand until just past 4.0". Rolls 2 and 3 strip less, but the base edge
+## meets the same wood at 3.37" from the start (4" less the 0.63" base radius), so the same Captain holds the hand there.
+func test_a_hand_with_an_exhausted_hero_keeps_the_way_to_the_wood() -> void:
 	var f := await _squad_and_hero("gf", "human_inquisition")
 	await _t.walk(f[0], -7.0, 0.0, CoreActivation.CAP_RUSH, f[1].models)
 	_assert_went(f[0], 0.0, f[1], -7.0)
 	await _t.walk(f[0], 9.0, 0.0, CoreActivation.CAP_RUSH, f[0].models + f[1].models)
+	_assert_went(f[0], 4.0, f[1], -3.0)
+	assert_str(_said).is_equal("Difficult terrain: Captain would have moved 11.0\" in all, the limit is 6.0\"")
+
+
+## The same hand on roll 2: the Runner's own 2" are stripped, the base edge meets the wood 3.37" from the start and the Captain
+## (7" walked, no roll) holds there: squad 3.37", Hero -3.63", the same words with 10.4" in all.
+func test_a_hand_with_an_exhausted_hero_stops_at_the_wood_edge_on_a_low_roll() -> void:
+	var f := await _squad_and_hero("gf", "human_inquisition", 2)
+	await _t.walk(f[0], -7.0, 0.0, CoreActivation.CAP_RUSH, f[1].models)
 	_assert_went(f[0], 0.0, f[1], -7.0)
-	assert_str(_said).is_equal("Difficult terrain: 0.0\" left")
+	await _t.walk(f[0], 9.0, 0.0, CoreActivation.CAP_RUSH, f[0].models + f[1].models)
+	_assert_went(f[0], 3.37, f[1], -3.63)
+	assert_str(_said).is_equal("Difficult terrain: Captain would have moved 10.4\" in all, the limit is 6.0\"")
 
 
 ## The computer's move over `band` inches after `rolled` ones toward `goal`, asked of the core and landed as its activation does.

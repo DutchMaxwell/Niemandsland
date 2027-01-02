@@ -9,6 +9,7 @@ extends RefCounted
 ## Unit property: each model's [x, z] in metres where the unit last stood in its zone. It is saved with the unit. In an online
 ## room the host's value counts, read off the host's own table.
 const FROM := "vanguard_from"
+const _ISSUED := &"vanguard_origins"   # host only, cleared by Sort Table with the unit's other metadata
 
 var _main: Node
 var _ring: MeshInstance3D
@@ -81,10 +82,19 @@ func _past_zone(gu: GameUnit) -> bool:
 	return not why.is_empty()
 
 
+## Every origin this host knows for this unit during setup, including an empty one.
+static func remember_origin(gu: GameUnit, spots: Variant) -> void:
+	var issued: Array = gu.get_meta(_ISSUED, [])
+	if not issued.has(spots):
+		issued.append(spots)
+		gu.set_meta(_ISSUED, issued)
+
+
 ## The battle begins: no unit is placed any more.
 func close() -> void:
 	for gu: GameUnit in _main.opr_army_manager.get_all_game_units():
 		gu.unit_properties.erase(FROM)
+		gu.remove_meta(_ISSUED)
 
 
 ## The guided deployment starts, or its roll-off has given the sides: a unit that stood somewhere before was not deployed there.
@@ -93,18 +103,36 @@ func forget() -> void:
 	_placed.clear()
 	for gu: GameUnit in _main.opr_army_manager.get_all_game_units():
 		_main._sync_unit_property(gu, FROM, null)
+		gu.remove_meta(_ISSUED)
 
 
-## Host: the player of `peer` says `gu` has been deployed. What counts is where it stands on this table, and every table gets
-## that. A spot that is no deployment changes nothing, and the player reads why. Where this table does not judge (`_judges`), only
-## the word of the unit's own player counts, whose table has.
-func deployed_by(gu: GameUnit, peer: int) -> void:
+## Only the unit's player can take back a deployment to a known origin, even in a room with common zones.
+## For a new deployment the host measures where the unit stands. With separate zones only its own player can report it.
+func deployed_by(gu: GameUnit, peer: int, reported: Variant) -> void:
 	if not _main.opr_army_manager.is_deployment_phase():
 		return   # the battle has begun: every table drops the spots
+	remember_origin(gu, gu.unit_properties.get(FROM))   # also the initial empty spot or the one loaded from a save
+	var owns: bool = _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
+	var issued: Array = gu.get_meta(_ISSUED, [])
+	var previous := issued.find(reported) if owns else -1
+	if previous >= 0:
+		if issued[previous] == null:
+			gu.unit_properties.erase(FROM)
+		else:
+			gu.unit_properties[FROM] = issued[previous]
+		_placed.erase(gu.unit_id)
+		_main.network_manager.broadcast_unit_property(gu, FROM, issued[previous])
+		return
 	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
-	var why: String = _main.deploy_spot_break(gu) if _judges(gu) else ""
-	var counts: bool = _judges(gu) or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
-	if why.is_empty() and counts and _may_place(gu):
+	# Taking back the first deployment leaves every base on the tray. Check this table's positions.
+	var on_table := gu.get_alive_models_with_attached().any(
+		func(m: ModelInstance) -> bool: return DeployRest.over_table(m, _main)
+	)
+	var why: String = _main.deploy_spot_break(gu) if on_table and _judges(gu) else ""
+	if not on_table:
+		gu.unit_properties.erase(FROM)
+		_placed.erase(gu.unit_id)
+	elif why.is_empty() and (owns or _judges(gu)) and _may_place(gu):
 		gu.unit_properties[FROM] = _spots(gu)
 		_placed.erase(gu.unit_id)
 	if _main.object_manager != null:

@@ -2480,7 +2480,7 @@ func _ai_mission_overlay(unit: GameUnit, target_unit: GameUnit, dec: Dictionary,
 	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
 	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
 	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
-			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
+			and str(_round_task(unit, _plan_for_round()).get("kind", "")) == "seize" \
 			and obj_dist > OBJECTIVE_CONTROL_IN:
 		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
 		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
@@ -3642,7 +3642,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, a
 	# NML-210: a unit the ROUND PLANNER sent to a marker is never frozen by the hold — the plan
 	# already priced the volley trade (feasible arrival beats it), and freezing a promised runner
 	# would rebuild the baseline's 82%-short pathology overlay by overlay.
-	var plan_task: Dictionary = _plan_for_round().get(unit.unit_id, {}) if active_difficulty() != null else {}
+	var plan_task := _round_task(unit, _plan_for_round()) if active_difficulty() != null else {}
 	if str(plan_task.get("kind", "")) == "seize":
 		return {}
 	var tier := diff.persistence_tier()
@@ -4188,6 +4188,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	CoreActivation.fill_casters_in_plain(_core_node, plain, state)   # the Caster Group caster the card shows, no stored default
+	AiActRecorder.note_casters(plain)   # the recorded act carries the caster the core uses, also when nobody chose
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -4772,11 +4773,14 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var sources: Array[Dictionary] = []
 	var pid := int(unit.unit_properties.get("player_id", 0))
 	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
+	var caster_at: GameUnit = _caster_group_bearer_view(unit)
+	if caster_at == null:
+		caster_at = unit
 	for cu: GameUnit in _side_units(pid):
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
-				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), caster_at), "shaken": cu.is_shaken, "params": rule.get("params", {}),
 				"same": (cu.get_attached_to() if cu.is_attached() else cu) == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
 	var shaken := Array(answer.shaken).map(func(i: int): return sources[i])
@@ -5333,7 +5337,10 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 	if is_passenger(caster_unit):
 		return []
 	var aura_in := float(RulesRegistry.unit_param(caster_unit, "Caster", "aura_in", AiEv.core.spell_defaults()["aura_in"]))
-	var from := unit_centre(caster_unit)
+	var caster_at: GameUnit = _caster_group_bearer_view(caster_unit)
+	if caster_at == null:
+		caster_at = caster_unit
+	var from := unit_centre(caster_at)
 	# A Shaken battery cannot lend. The core distinguishes it from a real caster's own tokens.
 	var blocked := {}
 	for e in CoreActivation.shaken_spell_lenders(self, slot):
@@ -5355,11 +5362,16 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host
 			var battery := AuraPicks.origin(at, "Spell Accumulator") if is_battery else at
+			var partner_at: GameUnit = at
+			if member.is_caster():
+				var at_bearer: GameUnit = _caster_group_bearer_view(at)
+				if at_bearer != null:
+					partner_at = at_bearer
 			rows.append({"host": host, "unit": member, "id": id,
 				"tokens": int(priced.get(id, member.casts_current)) if owned else 0,
-				"d": MoveIntent.distance_inches(from, unit_centre(at)), "same": host == caster_unit, "at": at, "source": battery,
+				"d": MoveIntent.distance_inches(from, unit_centre(partner_at)), "same": host == caster_unit, "at": partner_at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
-				"gap": CoreActivation.own_base_gap_in(caster_unit, at if member.is_caster() else battery),
+				"gap": CoreActivation.own_base_gap_in(caster_at, partner_at if member.is_caster() else battery),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
 				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
@@ -5370,10 +5382,15 @@ func _aura_casters_now(slot: int, caster_unit: GameUnit, exclude: GameUnit, pric
 		if row.battery:
 			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
 				return CoreActivation.own_base_gap_in(row.source, o.at) if o.caster else INF))
-	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
+	var visible := func(i: int) -> bool: return _has_los(caster_at, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
 	return Array(indices).map(func(i: int): return {"unit": rows[i].unit, "tokens": rows[i].tokens, "d": rows[i].d})
+
+
+## The Caster Group's chosen caster alone as a unit view (spell range and reach), or null when none is named.
+func _caster_group_bearer_view(u: GameUnit) -> GameUnit:
+	return CasterGroupPick.bearer_view(u)
 
 
 ## Sum of the ranked targets' EVs (multi-target spells add up — each picked unit takes the effect).
@@ -6259,9 +6276,8 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	# fighter gets none. The null-difficulty path never enters and keeps
 	# the official greedy byte-identically.
 	if activating_unit != null and active_difficulty() != null:
-		var tasks := _plan_for_round()
-		if tasks.has(activating_unit.unit_id):
-			var task: Dictionary = tasks[activating_unit.unit_id]
+		var task := _round_task(activating_unit, _plan_for_round())
+		if not task.is_empty():
 			if str(task.get("kind", "")) == "seize":
 				var mi: int = int(task.get("marker", -1))
 				if mi >= 0 and mi < arr.size():
@@ -6325,6 +6341,15 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 ## NML-210 — per-(round, side) plan cache: the global assignment is built ONCE per round per acting
 ## side and re-read by every activation (the seize branch above re-validates arrivals live).
 var _round_plans := {}
+
+
+## A plan made before the squad fell names the squad. A later plan names the surviving Hero.
+static func _round_task(unit: GameUnit, tasks: Dictionary) -> Dictionary:
+	if tasks.has(unit.unit_id):
+		return tasks[unit.unit_id]
+	var host := unit.get_attached_to() as GameUnit
+	return tasks.get(host.unit_id, {}) if host != null and host.get_alive_count() == 0 else {}
+
 
 ## Build (or fetch) the acting side's round plan. Explainable by construction: the plan line lands
 ## as an "AI [plan]" record → battle log (rules-must-log).
