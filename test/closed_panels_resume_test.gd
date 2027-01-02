@@ -263,12 +263,13 @@ func test_menu_gets_yes_only_after_it_returns() -> void:
 	menu.free()
 
 
-func test_reply_survives_card_freed_before_first_frame() -> void:
+func test_card_freed_before_first_frame_cancels_recorded_yes() -> void:
 	var card := PromptCard.new("Quit?", "", "Yes", "No")
 	add_child(card)
 	var answers: Array = []
 	_answer_into(card, answers)
 	card.ok_button.pressed.emit()
+	assert_array(card._outcome).contains_exactly([true])
 	card.free()
 	await _frames(2)
-	assert_array(answers).contains_exactly([true])
+	assert_array(answers).is_empty()

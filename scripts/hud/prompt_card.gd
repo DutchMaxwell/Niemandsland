@@ -22,7 +22,6 @@ const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of 
 
 class AnswerWait extends RefCounted:
 	signal done(value: Variant)
-	var outcome: Array
 
 var title := ""
 var close_accepts := false      # Both buttons are options when closing takes a recommendation.
@@ -233,7 +232,6 @@ func set_text(text: String) -> void:
 ## A root-level card follows the dialog that asked it. Other cards belong to their parent.
 func answer(unanswered: Variant = false, cut := Callable(), host: Node = null) -> Signal:
 	var wait := AnswerWait.new()
-	wait.outcome = _outcome   # Keep the first click even if the card is freed before the next frame.
 	_watch_answer(self, wait, unanswered, cut, host if host != null else get_parent())
 	return wait.done
 
@@ -242,13 +240,11 @@ static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Varian
 		cut: Callable, host: Node) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	while is_instance_valid(host) and is_instance_valid(card) and wait.outcome.is_empty() \
+	while is_instance_valid(host) and is_instance_valid(card) and card._outcome.is_empty() \
 			and (not host.is_inside_tree() or (card.is_inside_tree() and not (cut.is_valid() and cut.call()))):
 		await tree.process_frame
 	if not is_instance_valid(card):
-		if not wait.outcome.is_empty():
-			_deliver(host, wait, wait.outcome[0])
-		return   # freed without an answer: the caller ends silently, as on main
+		return   # Loading a table can retire the question even after a click.
 	var result: Variant = unanswered if card._outcome.is_empty() else card._outcome[0]
 	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
 		var tween := card._fade(false)
