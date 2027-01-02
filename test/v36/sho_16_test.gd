@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 
 const MainScript := preload("res://scripts/main.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ShotFacade := preload("res://test/support/shot_facade.gd")
 const INCH := 0.0254
 
 var _epoch0: int
@@ -150,6 +151,21 @@ func test_a_moved_cumbersome_human_unit_fires_no_volley_at_epoch_73(timeout := 2
 	assert_str(text) \
 		.override_failure_message("rules 3.6: no volley is declared (log: %s)" % text.strip_edges()) \
 		.not_contains("Walker fires at Foe")
+	await E2EBoot.settle(get_tree())
+
+
+func test_a_moved_cumbersome_human_unit_names_the_rule_on_a_target_pick(timeout := 240000) -> void:
+	var t: Array = await _boot_table(AiActRecorder.EPOCH_73_V36)
+	var gunner: GameUnit = t[0]
+	var foe: GameUnit = t[1]
+	assert_bool(await _main.core_activation_start(gunner)).override_failure_message("no Start").is_true()
+	(gunner.models[0] as ModelInstance).node.global_position.x += 0.11 * INCH
+	assert_bool(_main.attacked_unit_drag_refused(gunner, 0.11)).override_failure_message("the drop was refused").is_false()
+	var verdict: String = ShotFacade.validate_target(_main, gunner, foe, false)
+	CoreActivation.close_session(_main, gunner.unit_id)
+	assert_str(verdict).override_failure_message("the refusal names the rule: %s" % verdict) \
+		.is_equal("Cumbersome: Walker moved, so it cannot shoot this activation")
+	assert_str(verdict).not_contains("out of range")
 	await E2EBoot.settle(get_tree())
 
 

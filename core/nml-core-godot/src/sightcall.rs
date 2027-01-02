@@ -193,6 +193,15 @@ impl NmlSight {
         PackedFloat64Array::from(&out[..])
     }
 
+    /// One reachable pair, or infinity. Unlike a tracer this asks every supplied source member.
+    #[func]
+    fn range_pair_in(&self, from: PackedFloat64Array, to: PackedFloat64Array, reach_in: f64,
+        needs_sight: bool, to_aircraft: bool, epoch: i64) -> f64 {
+        let ask = SightAsk { reach_in, waive_los: !needs_sight, to_aircraft,
+            rules_epoch: u32::try_from(epoch).unwrap_or(0), ..Default::default() };
+        sight::range_pair_in(&snap_of(from.as_slice()), &snap_of(to.as_slice()), &ask, &self.zones, &self.blockers)
+    }
+
     /// Terrain sight between unit centres, with the living counts of both chains.
     #[func]
     fn unit_terrain_los(&self, from: PackedFloat64Array, to: PackedFloat64Array, from_alive: i64,
@@ -256,6 +265,39 @@ impl NmlSight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_regiment_limit_reaches_both_ways() {
+        let row = |z| snap_of(&[0., 0., z, 0.0125, -25., 25., 0., 0.]);
+        let a = row(-1.6307831529616124e-8);
+        let b = row(0.6345999836921692);
+        let ask = SightAsk { reach_in: 24., waive_los: true, rules_epoch: 273, ..Default::default() };
+        let mut both = row(0.7);
+        both.extend(row(0.1));
+        let sorted = SightAsk { reach_in: f64::INFINITY, ..ask };
+        assert!(sight::range_pair_in(&a, &both, &sorted, &[], &[]) < 3.0);
+        for (from, to) in [(&a, &b), (&b, &a)] {
+            assert_eq!(sight::sighted_in_snapshot(from, to, &ask, &[], &[], |_| false, None), 1);
+            assert_eq!(sight::range_pair_in(from, to, &ask, &[], &[]), 24.0);
+            let short = SightAsk { reach_in: 23.999, ..ask };
+            assert!(sight::range_pair_in(from, to, &short, &[], &[]).is_infinite());
+        }
+    }
+
+    #[test]
+    fn regiment_row_sight_keeps_the_reachable_pair() {
+        let row = |x| [x, 0., 0., 0.0125, -25., 25., std::f64::consts::FRAC_PI_4, 0.];
+        let x = 23.999 * nml_core::IN2M + 0.025 * 2f64.sqrt();
+        let shooter = snap_of(&row(0.));
+        let target = snap_of(&[row(x + 0.001), row(x)].concat());
+        for rules_epoch in [272, 273] {
+            let ask = sight::SightAsk { reach_in: 24., waive_los: true, rules_epoch, ..Default::default() };
+            let mut pairs = Vec::new();
+            let n = sight::sighted_in_snapshot(&shooter, &target, &ask, &[], &[], |_| false, Some(&mut pairs));
+            assert_eq!(n, i64::from(rules_epoch == 273));
+            if n == 1 { assert_eq!(pairs, [[shooter[0].p, target[1].p]]); }
+        }
+    }
 
     /// The binding's two own pieces: an oval only when both axes are given and differ, and a short row is no cylinder.
     #[test]

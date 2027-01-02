@@ -712,7 +712,7 @@ impl<'a> RangePair<'a> {
     }
 }
 
-fn inches(m: f64) -> f64 {
+pub(crate) fn inches(m: f64) -> f64 {
     let n = m / crate::IN2M;
     if (n - n.round()).abs() < 1e-12 { n.round() } else { n }
 }

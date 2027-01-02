@@ -1024,6 +1024,25 @@ impl LeafValue for CraftedLeafValue {
     }
 }
 
+/// The search works out each walk once per decision: pricing the best moves asks for no walk the sieve has not worked out.
+#[test]
+fn a_pooled_move_is_not_walked_twice() {
+    use nml_core::mv::plain_memo::{begin_game, disarm, stats};
+    let c = corpus();
+    let statics = build_act_statics(&c, &common::pinned_spells_root(REPO));
+    for (ai, act) in c.acts.iter().enumerate().take(4) {
+        begin_game();
+        nml_core::plan::plan(&act.state, &c.terrain, &statics, &c.knobs, &act.statics, act.player).unwrap_or_else(|e| panic!("act {ai}: {e:?}"));
+        let (sieve_asked, sieve_kept) = stats();
+        disarm();
+        nml_core::plan::plan_with_rollout(&act.state, &c.terrain, &statics, &c.knobs, &act.statics, act.player)
+            .unwrap_or_else(|e| panic!("act {ai}: {e:?}"));
+        let (asked, kept) = stats();
+        assert!(asked > sieve_asked, "act {ai}: the leaves ask for walks too: {asked} in all, {sieve_asked} of the sieve");
+        assert_eq!(asked - kept, sieve_asked - sieve_kept, "act {ai}: walks worked out, in the whole decision and in the sieve alone");
+    }
+}
+
 /// NML-1165 R4 (DESIGN_value_net §7) — the leaf value seam CARRIES THE PICK.
 ///
 /// The hand search names its own winner; the crafted evaluator then favours
