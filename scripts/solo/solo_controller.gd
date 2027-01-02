@@ -2480,7 +2480,7 @@ func _ai_mission_overlay(unit: GameUnit, target_unit: GameUnit, dec: Dictionary,
 	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
 	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
 	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
-			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
+			and str(_round_task(unit, _plan_for_round()).get("kind", "")) == "seize" \
 			and obj_dist > OBJECTIVE_CONTROL_IN:
 		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
 		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
@@ -3642,7 +3642,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, _weapons: Array, a
 	# NML-210: a unit the ROUND PLANNER sent to a marker is never frozen by the hold — the plan
 	# already priced the volley trade (feasible arrival beats it), and freezing a promised runner
 	# would rebuild the baseline's 82%-short pathology overlay by overlay.
-	var plan_task: Dictionary = _plan_for_round().get(unit.unit_id, {}) if active_difficulty() != null else {}
+	var plan_task := _round_task(unit, _plan_for_round()) if active_difficulty() != null else {}
 	if str(plan_task.get("kind", "")) == "seize":
 		return {}
 	var tier := diff.persistence_tier()
@@ -6259,9 +6259,8 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	# fighter gets none. The null-difficulty path never enters and keeps
 	# the official greedy byte-identically.
 	if activating_unit != null and active_difficulty() != null:
-		var tasks := _plan_for_round()
-		if tasks.has(activating_unit.unit_id):
-			var task: Dictionary = tasks[activating_unit.unit_id]
+		var task := _round_task(activating_unit, _plan_for_round())
+		if not task.is_empty():
 			if str(task.get("kind", "")) == "seize":
 				var mi: int = int(task.get("marker", -1))
 				if mi >= 0 and mi < arr.size():
@@ -6325,6 +6324,15 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 ## NML-210 — per-(round, side) plan cache: the global assignment is built ONCE per round per acting
 ## side and re-read by every activation (the seize branch above re-validates arrivals live).
 var _round_plans := {}
+
+
+## A plan made before the squad fell names the squad. A later plan names the surviving Hero.
+static func _round_task(unit: GameUnit, tasks: Dictionary) -> Dictionary:
+	if tasks.has(unit.unit_id):
+		return tasks[unit.unit_id]
+	var host := unit.get_attached_to() as GameUnit
+	return tasks.get(host.unit_id, {}) if host != null and host.get_alive_count() == 0 else {}
+
 
 ## Build (or fetch) the acting side's round plan. Explainable by construction: the plan line lands
 ## as an "AI [plan]" record → battle log (rules-must-log).
