@@ -4775,6 +4775,14 @@ func side_for_slot(owner_slot: int) -> int:
 	return TeamSides.side_for(owner_slot, is_coop_table(), solo_ai_slots.keys())
 
 
+## The units `slot` fights: every other side's. In co-op a partner is none of them and the computer's army is.
+func units_against(slot: int) -> Array:
+	var side := side_for_slot(slot)
+	return opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		var theirs := side_for_slot(int(u.unit_properties.get("player_id", 0)))
+		return theirs > 0 and theirs != side)
+
+
 func _is_host_online() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
 
@@ -12656,7 +12664,7 @@ func _solo_split_abort() -> void:
 ## (the group is walked in reverse tree order and Main is the scene root), so without it ObjectManager
 ## would open a selection/box-select on the very click main is waiting for.
 func solo_owns_mouse() -> bool:
-	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty()
+	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.open_on(self)
 
 
 ## Solo P8 targeting owns the MOUSE while active. This hook must receive MOUSE events, which
@@ -12667,6 +12675,11 @@ func solo_owns_mouse() -> bool:
 ## check needed (that heuristic, _solo_over_blocking_ui, is deleted).
 ## Keys (ESC) keep flowing through _unhandled_key_input; here only the mouse, and last of all an Esc nobody took.
 func _unhandled_input(event: InputEvent) -> void:
+	# A Caster Group caster pick owns the mouse and Esc until Set caster or Cancel.
+	if CasterGroupPick.open_on(self):
+		if CasterGroupPick.input(self, event):
+			get_viewport().set_input_as_handled()
+		return
 	# B5: an active Takedown model pick owns the mouse first — one click chooses the sniped model.
 	if not _solo_model_pick.is_empty():
 		if _solo_model_pick_input(event):
@@ -15380,7 +15393,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
-	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
+	if CasterGroupPick.open_on(self): CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
@@ -22538,11 +22551,10 @@ func sync_scout_phase_overlay() -> void:
 	var gap_in := float(sb["gap_in"])
 	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis)
-	var enemy_slot: int = 3 - slot
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
 	if gap_in > 0.0:
-		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
+		for e in units_against(slot):
 			var eu := e as GameUnit
 			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
 				continue
@@ -22615,7 +22627,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 ## in reserve, off the table]: the core skips a base with any of them), "units" (the unit of each base)}.
 func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 	var out := {"bases": [], "facts": [], "units": []}
-	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
+	for eu: GameUnit in units_against(int(gu.unit_properties.get("player_id", 1))):
 		var row := [spared.call(eu), SoloController.off_field(eu), _unit_is_off_table(eu, _table_rect())]
 		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
 			out["bases"].append(base)
