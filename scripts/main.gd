@@ -4614,6 +4614,8 @@ func _coop_deploy_prompt() -> Dictionary:
 	if bool(_solo_deploy_fsm.get("aura_picks", false)): return {"text": "Waiting for the aura picks…"}
 	if phase == "rolloff": return {"text": "Host is rolling off for deployment…"}
 	if phase == "side": return {"text": "Host is choosing the deployment side…"}
+	if phase == "redeploy":
+		return _redeploy_setup.coop_prompt(self)
 	if phase not in ["main", "scout"]: return {}
 	if bool(_solo_deploy_fsm.get("human_turn", false)) and _solo_deploy_ui != null \
 			and is_instance_valid(_solo_deploy_ui) and _solo_deploy_ui.visible:
@@ -4623,6 +4625,15 @@ func _coop_deploy_prompt() -> Dictionary:
 		var text := _coop_turn_text if not _coop_turn_text.is_empty() else (_solo_deploy_ui_label.text if _solo_deploy_ui_label != null else "")
 		return {"text": text, "step": int(_solo_deploy_fsm.get("step", 0)), "can_place": phased or _coop_ai_left() > 0, "can_close": not phased}
 	return {"text": "NACHTMAHR is deploying (%s)…" % phase}
+
+
+## The host's own strip while a Re-Deployment question is open (a partner's follows the room state).
+func _sync_coop_redeploy_panel() -> void:
+	if str(_solo_deploy_fsm.get("phase", "")) != "redeploy":
+		return
+	var p: Dictionary = _redeploy_setup.coop_prompt(self)
+	var mine := int(p.get("redeploy_seat", 0)) == _deploy_local_press_seat()
+	_solo_deploy_ui_show(str(p.get("own_text" if mine else "text", "")), "", Callable())
 
 
 func _sync_coop_deploy_panel(prompt: Dictionary) -> void:

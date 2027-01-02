@@ -262,6 +262,62 @@ func restore_coop(main: Node, state: Dictionary) -> void:
 		_coop_expire_undo(main, str(prev[2]))
 
 
+## The question's line for the guided strip: `text` for a table that waits, `own_text` for the seat on turn.
+func coop_prompt(main: Node) -> Dictionary:
+	var seat := int(_coop.get("seat", 0))
+	if seat <= 0:
+		return {}
+	var gu := main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit
+	var own := ("%s is chosen. Move it now, then press Ready." % gu.get_name()) if gu != null \
+		else "%s: your turn — drag one unit and press Ready, or Pass." % CARD
+	return {"redeploy_seat": seat, "text": "%s: waiting for P%d." % [CARD, seat], "own_text": own}
+
+
+## True = a drag of `objs` has to choose the unit first: a question is open and they are not this seat's unit in hand.
+func coop_needs_pick(main: Node, objs: Array) -> bool:
+	var seat := int(_coop.get("seat", 0))
+	if seat <= 0 or not main._online_ai_room():
+		return false
+	var units := _coop_units_in(main, objs)
+	if units.is_empty():
+		return false
+	return not (units.size() == 1 and (units[0] as GameUnit).unit_id == str(_coop.get("unit", "")) and seat == main._deploy_local_press_seat())
+
+
+## The drag that chooses: the host keeps where the unit stood, and a unit chosen before goes back there first. False = no drag.
+func coop_pick(main: Node, objs: Array) -> bool:
+	var why := coop_refusal(main, objs)
+	if not why.is_empty():
+		main._solo_show_toast(why)
+		return false
+	if not main._turn_is_host():
+		return false
+	var gu: GameUnit = _coop_units_in(main, objs)[0]
+	var om: Node = main.object_manager
+	var ps := _coop_pieces(gu)
+	if ps.is_empty() or is_instance_valid(RegimentTray.walking_charge) or ps.values().any(om.piece_in_motion):
+		return false
+	var prev_uid := str(_coop.get("unit", ""))
+	if not prev_uid.is_empty():
+		var prev_ps := _coop_pieces(main.opr_army_manager.game_units.get(prev_uid) as GameUnit)
+		for n in prev_ps.values():
+			om.finish_lowering(n)
+		if prev_ps.values().any(om.piece_in_motion):
+			return false
+		_coop_back(main)
+	var start := {}
+	for k: String in ps:
+		var n: Node3D = ps[k]
+		var r: Array = om.read_at_rest(func() -> Array: return [n.global_position, n.rotation.y])
+		start[k] = [r[0].x, r[0].y, r[0].z, r[1]]
+	_coop["unit"] = gu.unit_id
+	_coop["start"] = start
+	_coop_expire_undo(main, prev_uid, gu.unit_id)
+	main._sync_coop_redeploy_panel()
+	main._broadcast_coop_room_state()
+	return true
+
+
 ## Online co-op with a question open: only the seat asked moves, and only the unit in its hand ("" = nothing against it).
 func coop_refusal(main: Node, objs: Array, need_chosen := false) -> String:
 	var seat := int(_coop.get("seat", 0))
@@ -307,6 +363,18 @@ func _coop_pieces(gu: GameUnit) -> Dictionary:
 		if is_instance_valid(m.node) and not m.node.get_parent() is RegimentTray and m.node.has_meta("network_id"):
 			out[str(int(m.node.get_meta("network_id")))] = m.node
 	return out
+
+
+## The unit in hand goes back to where it stood, on every table.
+func _coop_back(main: Node) -> void:
+	if not _coop_sound(main):
+		return
+	var ps := _coop_pieces(main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit)
+	var stood := {}
+	for k: String in ps:
+		var r: Array = _coop["start"][k]
+		stood[ps[k]] = [Vector3(r[0], r[1], r[2]), float(r[3])]
+	main.object_manager.put_back(stood, true, true)
 
 
 ## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.

@@ -1060,10 +1060,14 @@ func put_back(stood: Dictionary, turns := true, told := false) -> void:
 	var faced: Array = []
 	for node in stood:
 		if is_instance_valid(node) and not is_parked(node):
+			finish_lowering(node)
 			node.global_position = stood[node][0]
 			if turns:
 				node.rotation.y = stood[node][1]
-			if node.has_meta("network_id"):
+			if node is RegimentTray:
+				if told and _is_networked() and node.has_meta("regiment") and node.get_meta("regiment").game_unit != null:
+					RegimentTray.broadcast_poses(_network_manager, node.get_meta("regiment").game_unit.get_alive_models_with_attached())
+			elif node.has_meta("network_id"):
 				batch.append_array([int(node.get_meta("network_id")), node.global_position.x, node.global_position.y, node.global_position.z])
 				faced.append_array([int(node.get_meta("network_id")), node.rotation.y])
 	if told and not batch.is_empty() and _is_networked():

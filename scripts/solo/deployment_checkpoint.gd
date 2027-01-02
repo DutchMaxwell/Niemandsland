@@ -4,7 +4,7 @@ extends RefCounted
 ## its queue of units still to drop. That queue goes into the file only, never to a partner.
 
 const _OWN := ["seed", "dice", "human_placed", "human_scouts", "phases", "phase_done", "phase_placed"]
-const _RESUMABLE := ["main", "scout", "done"]   # placing, or waiting for the shared start; an earlier question is asked again
+const _RESUMABLE := ["main", "scout", "redeploy", "done"]   # placing, redeploying, or waiting for the shared start; an earlier question is asked again
 ## What a file may carry for a guide key, by the kind of value (numbers come back from JSON as floats).
 const _KINDS := {"phase": "", "ai_edge": "", "wait_reason": "", "seed": 0.0, "dice": [], "winner_is_ai": true, "human_turn": true,
 	"human_out": true, "aura_picks": true, "step": 0.0, "phase_i": 0.0, "phase_left": 0.0, "phase_done": 0.0,
@@ -42,7 +42,7 @@ func capture(main: Node) -> Variant:
 		zones[unit.unit_id] = [z.position.x, z.position.y, z.size.x, z.size.y] if z is Rect2 else []
 		if not (sc._deploy_zone_shapes_of.get(unit, []) as Array).is_empty():
 			shapes[unit.unit_id] = sc._deploy_zone_shapes_of[unit]
-	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "zones": zones, "shapes": shapes,
+	return {"deploy_fsm": guide, "redeploy": room["redeploy"], "redeploy_done": room["redeploy_done"], "redeploy_coop": room["redeploy_coop"], "zones": zones, "shapes": shapes,
 		"queue": _queue_of(sc), "computer_left": sc.deploy_pending() + sc.deploy_scouts_pending()}
 
 
@@ -87,6 +87,7 @@ func restore(main: Node, saved: Variant) -> void:
 		guide["human_out"] = false   # no shared start to wait for here: "Done" finishes the guide
 	main._solo_deploy_fsm = guide
 	main._redeploy_setup.restore(entry.get("redeploy", []) as Array)
+	main._redeploy_setup.restore_coop(main, entry.get("redeploy_coop", {}) as Dictionary)
 	var sc: SoloController = main.solo_controller
 	sc._redeploy_done = bool(entry.get("redeploy_done", false))
 	sc._deploy_objectives = _markers_of(main)
@@ -104,7 +105,9 @@ func restore(main: Node, saved: Variant) -> void:
 			sc._deploy_zone_shapes_of[unit] = entry["shapes"][unit_id]
 	_open_phase(main, guide)
 	main._coop_bump_deploy_step(true)
-	if str(guide["phase"]) != "done":
+	if str(guide["phase"]) == "redeploy":
+		main._sync_coop_redeploy_panel()
+	elif str(guide["phase"]) != "done":
 		main._solo_deploy_show_human_turn()
 	main.sync_scout_phase_overlay()
 
@@ -165,6 +168,11 @@ func _sound(entry: Dictionary) -> bool:
 	var phases: Array = guide.get("phases", [])   # the game drops the key once the last phase is over
 	if guide.has("phases") and not (guide.get("phase_i") is float and int(guide["phase_i"]) >= 0 \
 			and int(guide["phase_i"]) < phases.size() and phases.all(_phase_row)):
+		return false
+	var rc: Variant = entry.get("redeploy_coop", {})
+	if not (rc is Dictionary and ((rc as Dictionary).is_empty() or (rc.get("seat") is float and rc.get("ask") is float \
+			and rc.get("last") is float and rc.get("unit") is String and rc.get("start") is Dictionary \
+			and rc.get("passed") is Array and (rc["passed"] as Array).all(func(p: Variant) -> bool: return p is float)))):
 		return false
 	return _sound_answers(entry["redeploy"]) \
 		and (guide.get("phase_placed", {}) as Dictionary).values().all(func(n: Variant) -> bool: return n is float) \
