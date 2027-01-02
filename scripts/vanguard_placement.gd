@@ -102,9 +102,16 @@ func deployed_by(gu: GameUnit, peer: int) -> void:
 	if not _main.opr_army_manager.is_deployment_phase():
 		return   # the battle has begun: every table drops the spots
 	var rest: Array = _main.object_manager.enter_rest(true) if _main.object_manager != null else []
-	var why: String = _main.deploy_spot_break(gu) if _judges(gu) else ""
+	# Taking back the first deployment leaves every base on the tray. Check this table's positions.
+	var on_table := gu.get_alive_models_with_attached().any(
+		func(m: ModelInstance) -> bool: return DeployRest.over_table(m, _main)
+	)
+	var why: String = _main.deploy_spot_break(gu) if on_table and _judges(gu) else ""
 	var counts: bool = _judges(gu) or _main.network_manager.slot_for_peer(peer) == int(gu.unit_properties.get("player_id", 0))
-	if why.is_empty() and counts and _may_place(gu):
+	if not on_table:
+		gu.unit_properties.erase(FROM)
+		_placed.erase(gu.unit_id)
+	elif why.is_empty() and counts and _may_place(gu):
 		gu.unit_properties[FROM] = _spots(gu)
 		_placed.erase(gu.unit_id)
 	if _main.object_manager != null:

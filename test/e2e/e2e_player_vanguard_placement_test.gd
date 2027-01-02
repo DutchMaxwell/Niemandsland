@@ -282,6 +282,21 @@ func test_the_host_writes_where_the_unit_stands_on_its_table(computer: bool, tes
 		assert_str(_t.main._solo_phase_zone_violation(u)).contains("from where it was deployed")
 
 
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_the_first_deployment_to_the_tray(
+		computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	_says(2, u, _stands(u))
+	_says(2, u, null)   # the message alone cannot clear a unit still on the host's table
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+	_t.net.wire.clear()
+	_put(u, 32.0, 12.0)
+	_says(2, u, null)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	assert_array(_told(u)).is_equal([[null, 0]])
+
+
 ## Somebody drags the unit of another person. In a room with a computer seat the zones are the room's, and it counts. Between two people
 ## this table knows its own player's edge alone, so it writes no spot and says none.
 @warning_ignore('unused_parameter')
