@@ -307,6 +307,181 @@ func test_a_newcomer_gets_the_place_where_it_rests(sys: String, test_parameters 
 	_assert_places(figures, rest, "not back in its place")
 
 
+## A player joins, or comes back, while a unit's move is shown: they were not there for the move itself, so the table they are given has the
+## unit where the move ends, and facing as it does there. Here it walks on. RED: it was sent as it stood on the screen in that moment.
+func test_a_newcomer_gets_the_place_a_walking_unit_goes_to(sys: String, turns: bool, test_parameters := [["gf", false], ["aofr", false], ["aofr", true]]) -> void:
+	await _table(sys, 20.0)
+	var sc: SoloController = _t.main.solo_controller
+	var figures: Array = _foe.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var from := _places(figures)
+	if turns:   # the block pivots on the spot: every base goes round its middle, here by a detour (a way under an inch is not walked, it jumps)
+		var tray: RegimentTray = _pieces()[0]
+		tray.rotation.y += PI / 2.0
+		sc.last_move_paths = range(figures.size()).map(func(i: int) -> Dictionary: return {"model": _foe.models[i],
+			"path": [from[i], from[i] + Vector3(0.0, 0.0, 2.0 * INCH), figures[i].global_position], "radius_m": 0.0125, "end": figures[i].global_position})
+	else:
+		sc._move_away(_foe, sc.unit_centre(_mine), 6.0)
+	var ends := _places(figures)
+	var facing: Array = figures.map(func(n: Node3D) -> float: return n.rotation.y)
+	assert_float(from[0].distance_to(ends[0]) / INCH).override_failure_message("fixture: it did not move").is_greater(0.5)
+	var over: Array = []
+	(func() -> void:
+		await SoloHarness.glide(_t.main, sc.last_move_paths)
+		over.append(true)).call()
+	await _t.runner.simulate_frames(5)
+	var shown := _places(figures)
+	assert_float(shown.back().distance_to(ends.back()) / INCH).override_failure_message("fixture: it stands at its end").is_greater(0.4)
+	var row := await _sent_to_a_newcomer()
+	_assert_places(figures, shown, "the walk jumped")
+	_assert_row(row, ends, "sent")
+	for i in figures.size():
+		assert_float(absf(angle_difference(deg_to_rad(row["model_positions"][i]["rotation"][1]), facing[i]))).override_failure_message("sent turned: figure %d" % i).is_less(0.01)
+	await _until("the walk ends", func() -> bool: return not over.is_empty())
+	_assert_places(figures, ends, "the walk ended elsewhere")
+	assert_array(_t.main.object_manager.walks.get("_legs")).override_failure_message("the walk is never over").is_empty()
+	# The walk is over: whoever moves the unit by hand afterwards is not taken back to its end.
+	for piece: Node3D in _pieces():
+		piece.global_position.z += 5.0 * INCH
+	_assert_row(await _sent_to_a_newcomer(), _places(figures), "sent after the walk")
+
+
+func _sent_to_a_newcomer() -> Dictionary:
+	_t.net.wire.clear()
+	await _t.main._sync_state_to_peer(3)
+	return _of(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")[0]["p"]["state"]["game_units"], _foe)
+
+
+## A block that is changed in the middle of its walk: it closes its ranks over a fallen figure, or the other table sets it down elsewhere. RED:
+## its figures went on to where the old ranks would have ended.
+func test_a_block_changed_in_its_walk_stays_as_it_is(how: String, test_parameters := [["a figure falls"], ["the other table places it"],
+		["its width is changed"], ["the change is taken back"], ["the other table changes its width"]]) -> void:
+	await _table("aofr", 20.0)
+	var sc: SoloController = _t.main.solo_controller
+	var regiment: Regiment = _t.main.opr_army_manager.regiments[_foe.unit_id]
+	var width: int = regiment.tray.frontage
+	if how == "the change is taken back":
+		assert_int(_t.main.opr_army_manager.cycle_selected_regiment_frontage([regiment.tray])).is_equal(1)
+	sc._move_away(_foe, sc.unit_centre(_mine), 6.0)
+	var over: Array = []
+	(func() -> void:
+		await SoloHarness.glide(_t.main, sc.last_move_paths)
+		over.append(true)).call()
+	await _t.runner.simulate_frames(5)
+	if how == "a figure falls":
+		_t.main.opr_army_manager.apply_regiment_wounds(regiment, 3, null, false)
+		assert_int(_foe.get_alive_count()).override_failure_message("fixture: nobody fell").is_equal(1)
+	elif how == "its width is changed":
+		assert_int(_t.main.opr_army_manager.cycle_selected_regiment_frontage([regiment.tray])).is_equal(1)
+	elif how == "the change is taken back":
+		_t.main.undo_manager.undo()
+		assert_int(regiment.tray.frontage).override_failure_message("fixture: not taken back").is_equal(width)
+	elif how == "the other table changes its width":
+		_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": "sync_regiment_frontage", "a": [_foe.unit_id, 1]}, _t.net.table_number.wire()))
+		assert_int(regiment.tray.frontage).override_failure_message("fixture: not changed").is_equal(1)
+	else:
+		var members: Array = []
+		for m: ModelInstance in _foe.models:
+			members.append_array([int(m.node.get_meta("network_id")), m.node.position.x, m.node.position.z + 4.0 * INCH])
+		_t.net._on_raw_command(GUEST, MPCommand.encode("rpc", 1, {"m": "sync_regiment_pose", "a": [_foe.unit_id,
+			regiment.tray.global_position + Vector3(0.0, 0.0, 5.0 * INCH), 0.5, members]}, _t.net.table_number.wire()))
+		assert_float(regiment.tray.rotation.y).override_failure_message("fixture: not placed").is_equal_approx(0.5, 0.001)
+		for i in _foe.models.size():
+			var at: Vector3 = _foe.models[i].node.position
+			assert_vector(Vector3(at.x, 0.0, at.z)).override_failure_message("figure %d is not where the message puts it" % i).is_equal_approx(
+				Vector3(members[3 * i + 1], 0.0, members[3 * i + 2]), Vector3.ONE * 0.0005)
+	var figures: Array = _foe.get_alive_models().map(func(m: ModelInstance) -> Node3D: return m.node)
+	var stand := _places(figures)
+	_assert_places(_t.main.save_manager.with_standing_block(func() -> Array: return figures.map(func(n: Node3D) -> Node3D:
+		var copy: Node3D = auto_free(Node3D.new())
+		add_child(copy)
+		copy.global_position = n.global_position
+		return copy)), stand, "written")
+	await _until("the walk ends", func() -> bool: return not over.is_empty())
+	_assert_places(figures, stand, "after the walk")
+	if how != "the other table places it":
+		regiment.tray.reform_from_unit(_foe)
+		_assert_places(figures, stand, "the ranks of this width")
+
+
+## A block is taken in hand in its walk, and the hand rests before it moves or turns. RED: its figures walked on under it, and the block was
+## carried away with broken ranks.
+func test_a_walking_block_taken_in_hand_has_its_ranks(turned: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("aofr", 20.0)
+	var block := _t.unit("aofr", 1, "Block", 4, 1, 0.0, -12.0, {})
+	block.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(block).tray
+	await _t.runner.simulate_frames(3)
+	assert_bool(await _t.start(block)).override_failure_message("fixture: the activation did not open").is_true()
+	var sc: SoloController = _t.main.solo_controller
+	sc._move_away(block, sc.unit_centre(_foe), 6.0)
+	var figures: Array = block.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var ranks: Array = figures.map(func(n: Node3D) -> Vector3: return n.position)
+	var kept := func(when: String) -> void:
+		for i in figures.size():
+			assert_float(figures[i].position.distance_to(ranks[i])).override_failure_message("%s: figure %d has left its rank" % [when, i]).is_less(0.0005)
+	var over: Array = []
+	(func() -> void:
+		await SoloHarness.glide(_t.main, sc.last_move_paths)
+		over.append(true)).call()
+	await _t.runner.simulate_frames(5)
+	assert_float(figures.back().position.distance_to(ranks.back())).override_failure_message("fixture: it does not walk").is_greater(0.02)
+	var om: Node3D = _t.main.object_manager
+	om.select_objects([tray])
+	if turned:
+		om.begin_rotation_capture()
+	else:
+		om._start_dragging(_t.main.get_viewport().get_camera_3d().unproject_position(Vector3(tray.global_position.x, 0.0, tray.global_position.z)))
+		assert_bool(om._is_dragging).override_failure_message("fixture: the block was not lifted").is_true()
+	await _t.runner.simulate_frames(5)
+	kept.call("the hand rests")
+	if turned:
+		tray.rotation.y += 0.5
+	else:
+		tray.global_position.x += 2.0 * INCH
+	await _until("the walk ends", func() -> bool: return not over.is_empty())
+	kept.call("after the walk")
+	if turned:
+		om.commit_rotation_capture()
+	else:
+		om._cancel_drag()
+
+
+## A click on a walking block looks at it and does not hurry it.
+func test_a_click_on_a_walking_block_lets_it_walk() -> void:
+	await _table("aofr", 20.0)
+	var sc: SoloController = _t.main.solo_controller
+	sc._move_away(_foe, sc.unit_centre(_mine), 6.0)
+	var figures: Array = _foe.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var ends := _places(figures)
+	var over: Array = []
+	(func() -> void:
+		await SoloHarness.glide(_t.main, sc.last_move_paths)
+		over.append(true)).call()
+	await _t.runner.simulate_frames(5)
+	var shown := _places(figures)
+	assert_float(shown[1].distance_to(ends[1])).override_failure_message("fixture: it does not walk").is_greater(0.02)
+	_t.main.object_manager.select_objects([_t.main.opr_army_manager.regiments[_foe.unit_id].tray])
+	_assert_places(figures, shown, "the click moved it")
+	await _until("the walk ends", func() -> bool: return not over.is_empty())
+	_assert_places(figures, ends, "after the walk")
+
+
+## Sort Table in the middle of the walk ends it, and everybody glides home: that is what a newcomer gets then.
+func test_a_sort_in_the_middle_of_a_walk_sends_the_unit_home() -> void:
+	await _table("gf", 20.0)
+	var sc: SoloController = _t.main.solo_controller
+	for u: GameUnit in [_mine, _foe]:
+		for m: ModelInstance in u.models:
+			m.import_position = m.node.global_position
+	var figures: Array = _foe.models.map(func(m: ModelInstance) -> Node3D: return m.node)
+	var home := _places(figures)
+	sc._move_away(_foe, sc.unit_centre(_mine), 6.0)
+	SoloHarness.glide(_t.main, sc.last_move_paths)
+	await _t.runner.simulate_frames(5)
+	_t.main.object_manager.sort_table(false)
+	_assert_row(await _sent_to_a_newcomer(), home, "sent")
+
+
 ## The guest holds the very unit that this player activates, lets go, and this player cancels before any die: it stands where it rested,
 ## here and at the other table.
 func test_a_cancelled_start_leaves_the_unit_where_it_rested(sys: String, test_parameters := [["gf"], ["aofr"]]) -> void:

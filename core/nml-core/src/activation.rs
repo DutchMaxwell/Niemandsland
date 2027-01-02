@@ -2606,6 +2606,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
             tray.offer_consolidation(consolidate.clone());
             let out = resolve_stochastic_tray_on_board(statics, state, &action, terrain, seams, &mut GodotRng::new(0), tray);
+            if let Some(line) = tray.cumbersome_block.take() { tray.block_cumbersome_shots(&line); }
             *reached_refusals.borrow_mut() = tray.refusals.take();
             if let Ok((end, _)) = &out {
                 crate::caster_group::emit_logs(state, end, tray);

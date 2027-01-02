@@ -34,6 +34,11 @@ static func auto_point(main: Node, unit: GameUnit, verb: int, goal: Vector3) -> 
 	await main._run_player_intent(unit, verb, null, goal)
 
 
+## The figures of a move back where it began, as a beat or a Surprise Attack shows them.
+static func show_start(main: Node, move_paths: Array) -> void:
+	main._solo_present_move_start(move_paths)
+
+
 ## Whether the player is asked to pick something on the table.
 static func picking(main: Node) -> bool:
 	return not main._solo_target_mode.is_empty()
@@ -42,3 +47,8 @@ static func picking(main: Node) -> bool:
 ## The refusal text of a shot verdict: the core's rows worded for the player.
 static func target_refusal(main: Node, attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
 	return main._solo_target_refusal(attacker, target, v)
+
+
+## The target verdict of a shot or a charge, as the target pick asks the core door.
+static func validate_target(main: Node, attacker: GameUnit, target: GameUnit, melee: bool) -> String:
+	return main._solo_validate_target(attacker, target, melee)

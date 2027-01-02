@@ -3030,6 +3030,7 @@ fn side_zone_depth_defaults_to_the_cores_twelve_inches() {
 /// every other mission owns nothing.
 #[test]
 fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
+    use nml_core::acts::PENDING_EPOCH_MARKER_SPOTS as SPOTS;
     for mission in deployment::OWNED_MARKER_MISSIONS {
         assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 1)), Some([1, 2]));
         assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), Some([2, 1]));
@@ -3039,6 +3040,9 @@ fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
     for mission in ["", "duel", "seize_ground", "ambush"] {
         assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), None, "{mission}");
     }
+    let mut q = side_q("sabotage", true, 2);
+    q.rules_epoch = SPOTS;
+    assert_eq!(deployment::side_marker_owners(&q), Some([2, 1]), "owners stay on main until the table half reads placed_by");
     assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }
 

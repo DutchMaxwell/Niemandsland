@@ -10097,6 +10097,36 @@ fn refusal_gun(state: &State, mi: usize, target: &str, pi: usize, p: &ShootProfi
         cut, hold_lost }
 }
 
+/// Live regiment preview. Ask the same unsplit volley for each member's own
+/// attacks and effective reaches. Without a shot, report the least missing
+/// distance (zero means the gun has range but no eligible sight line).
+pub fn shot_preview(
+    statics: &[UnitStatic], st: &State, si: usize, ti: usize, terrain: &Terrain, held: bool, seams: Seams,
+) -> (bool, f64, f64) {
+    let ti = if rule_on(seams.rules_epoch, EPOCH_83_LONE_HERO_TARGET) {
+        lone_hero_of(st, ti, seams).unwrap_or_else(|| combat_unit(st, ti, seams))
+    } else { combat_unit(st, ti, seams) };
+    let zones = board_zones(terrain, seams.shelf_sight, seams.rules_epoch);
+    let d = chain_gap_in(st, ti, seams, |t| range_gap_in(st, &st.positions[si], si, t));
+    let g = SplitGroup { ti, key: st.key(ti).to_string(), d, mod_d: d, weapons: None };
+    let mut best = (false, f64::INFINITY, 0.);
+    for &mi in std::iter::once(&si).chain(&st.attached[si]) {
+        if st.alive[mi] <= 0 { continue; }
+        let mut sc = Scratch { rules_epoch: seams.rules_epoch, bearers_last: seams.casualties_bearers_last,
+            say_sight: true, ..Default::default() };
+        let Some((gap, _)) = volley_member_shots(statics, st, si, mi, &g, seams, &zones, held, true,
+            &mut sc, &mut Vec::new(), None, |_, _, _, _| {}) else { continue };
+        for (pi, &reach) in sc.reach.iter().enumerate() {
+            if sc.keep.iter().zip(&sc.attacks).any(|(&i, &n)| i == pi && n > 0) { return (true, gap, reach); }
+            let p = &statics[st.roster.profile[mi]].shoot[pi];
+            if !crate::limited::is_spent(p.limited, &st.limited_used[mi], &p.name) && gap - reach < best.1 - best.2 {
+                best = (false, gap, reach);
+            }
+        }
+    }
+    best
+}
+
 /// The volley's per-member weapon selection, the ONE seam both the resolver's parts loop and the read-only
 /// `volley_shots` query use (so the tray and the table's display cannot drift): the member's gap to the group
 /// (`g.d`, or from `EPOCH_73_V36` a joined hero's own nearest gap to the target chain), the range + sight set
@@ -10650,14 +10680,20 @@ pub fn post_move_fire(
     gap: impl FnOnce() -> f64, sight: impl FnOnce() -> bool, waiver: impl FnOnce() -> bool,
     granted: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool,
 ) -> PostMoveFire {
-    use PostMoveFire::*;
-    let FireIntent { kind, shoot, quick, reach, player, rules_epoch, aircraft_centre_in } = intent;
+    let FireIntent { reach, rules_epoch, aircraft_centre_in, .. } = intent;
     let gap = || match aircraft_centre_in {
         Some(centre) if !aircraft_volley_by_edge(rules_epoch) => centre,
         _ => gap(),
     };
+    post_move_fire_if(intent, || reach > 0. && gap() <= reach && (sight() || waiver() || granted()), cumbersome)
+}
+
+/// Regiment callers already have the volley's verdict for the settled target.
+pub fn post_move_fire_if(intent: FireIntent, fires: impl FnOnce() -> bool, cumbersome: impl FnOnce() -> bool) -> PostMoveFire {
+    use PostMoveFire::*;
+    let FireIntent { kind, shoot, quick, reach, player, .. } = intent;
     let quick_rush = quick && kind == RUSH;
-    if (shoot || quick_rush) && reach > 0.0 && gap() <= reach && (sight() || waiver() || granted()) {
+    if (shoot || quick_rush) && fires() {
         return if quick_rush { QuickShot } else { Direct };
     }
     if reach > 0.0 && !(cumbersome() && kind != HOLD) && (matches!(kind, HOLD | ADVANCE) || quick_rush) {
@@ -14190,15 +14226,19 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, sight: impl Fn
     spell_targets_by(units, cast, |_, _, _| None, sight)
 }
 
-fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(usize, usize, bool) -> Option<f64>,
+/// Allow a live board to supply the reachable pair for a spell or a conduit link.
+pub fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(usize, usize, bool) -> Option<f64>,
     mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
     let gap = |i: usize, j: usize, narrow_b: bool| block_gap(i, j, narrow_b).unwrap_or_else(|| {
         let (a, b) = (&units[i], &units[j]);
-        contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases),
-            if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases }, vertical).0
+        let from = a.origin.as_ref().unwrap_or(&a.bases);
+        let to = if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases };
+        // A block measures spell range horizontally. Only strikes have a vertical limit.
+        let block = from.iter().chain(to).any(|m| matches!(m.foot, crate::geom::Footprint::Rect { .. }));
+        contact_gap_in(from, to, if block { None } else { vertical }).0
     });
     let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
@@ -15932,7 +15972,7 @@ pub(crate) fn split_plan(
         // from every pair distance. The group exists because the TABLE's own
         // test fired, so every gate below runs on that EDGE gap.
         let radius = |u: usize| state.radii[u].first().copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge {
+        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge || base_ranges(state, si, t, seams.rules_epoch) {
             range_gap_in(state, &state.positions[si], si, t)
         } else {
             (geom::dist_in(&state.positions[si], &state.positions[t]) - (radius(si) + radius(t)) / IN2M).max(0.0)
@@ -18721,12 +18761,15 @@ fn resolve_with(
         && statics[pi_r].cumbersome
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
     {
+        let mut detail = false;
         if let Some((tray, shot)) = dice.as_mut() {
             let line = format!("Cumbersome: {} moved, so it cannot shoot this activation", statics[pi_s].name);
             say_rule(tray, "cumbersome", next.player[si], || line.clone()); // the step path's lines are the tray's
-            shot.log.push(line);
+            shot.log.push(line.clone());
+            detail = tray.collecting_refusals();
+            if detail { tray.cumbersome_block = Some(line); }
         }
-        String::new()
+        if detail { shoot_key } else { String::new() }
     } else {
         shoot_key
     };
@@ -19945,7 +19988,9 @@ fn resolve_with(
             } else if let Some((tray, _)) = dice.as_mut() {
                 // The table's falls-short lines (`say_melee`): out of the engage reach, or the snap's budget spent.
                 let sname = &statics[pi_s].name;
-                say_melee(tray, next.player[si], if engage_gap_in > MELEE_ENGAGE_IN {
+                say_melee(tray, next.player[si], if charge_void {
+                    format!("{sname}'s charge falls short: the target was destroyed before the fight")
+                } else if engage_gap_in > MELEE_ENGAGE_IN {
                     format!("{sname}'s charge falls short ({engage_gap_in:.1}\")")
                 } else {
                     let gap = per_model.as_ref().map_or(engage_gap_in, |t| -t.1);
