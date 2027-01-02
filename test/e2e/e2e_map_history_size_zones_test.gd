@@ -252,36 +252,74 @@ func test_incoming_layout_cancels_a_half_drawn_zone_without_a_step(timeout := 12
 	assert_int(ed._undo_stack.size()).is_equal(0)
 
 
-func test_a_custom_type_refresh_with_polygons_then_type_only_keeps_them(timeout := 120000) -> void:
-	MapHost.open_map(main)
-	var ed := _ed()
-	fake.is_host = false
-	var zones := {
+func _custom_zones_fixture() -> Dictionary:
+	return {
 		"player1": [[1.5, -0.5], [2.5, -0.5], [2.0, 0.5]],
 		"player2": [[-1.5, -0.5], [-2.5, -0.5], [-2.0, 0.5]]}
-	MapHost.remote_table_settings(main, {
-		"deployment_type": 2,
-		"custom_zones": zones,
-		"terrain_layout": {
-			"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+
+
+func _assert_custom_zones_at(context: String, zones: Dictionary) -> void:
+	var ed := _ed()
+	var got: Dictionary = ed.get_custom_zone_data()["wire"]
+	for side in ["player1", "player2"]:
+		var points: Array = got.get(side, [])
+		var want: Array = zones[side]
+		assert_int(points.size()).override_failure_message(
+			"%s: editor %s has %d vertices" % [context, side, points.size()]).is_equal(want.size())
+		for i in range(mini(points.size(), want.size())):
+			assert_float(float(points[i][0])).override_failure_message(
+				"%s: editor %s x[%d]" % [context, side, i]).is_equal_approx(float(want[i][0]), 0.02)
+			assert_float(float(points[i][1])).override_failure_message(
+				"%s: editor %s z[%d]" % [context, side, i]).is_equal_approx(float(want[i][1]), 0.02)
+	var overlay: Dictionary = _overlay().get_custom_zones()
+	for side in ["player1", "player2"]:
+		var points: Array = overlay.get(side, [])
+		var want: Array = zones[side]
+		assert_int(points.size()).override_failure_message(
+			"%s: overlay %s has %d vertices" % [context, side, points.size()]).is_equal(want.size())
+		for i in range(mini(points.size(), want.size())):
+			var p: Vector3 = points[i]
+			assert_float(p.x).override_failure_message(
+				"%s: overlay %s x[%d]" % [context, side, i]).is_equal_approx(float(want[i][0]), 0.001)
+			assert_float(p.z).override_failure_message(
+				"%s: overlay %s z[%d]" % [context, side, i]).is_equal_approx(float(want[i][1]), 0.001)
+
+
+func test_guest_polygons_keep_their_place_when_terrain_arrives_after_type_and_polygons(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	fake.is_host = false
+	var zones := _custom_zones_fixture()
+	MapHost.remote_table_settings(main, {"deployment_type": 2, "custom_zones": zones})
 	await E2EBoot.settle(get_tree())
-	var wire: Dictionary = ed.get_custom_zone_data()["wire"]
-	assert_int(ed.custom_zone_vertices_p1.size()).override_failure_message(
-		"the guest editor kept no polygons from the message").is_equal(3)
-	var got: Array = wire.get("player1", [])
-	assert_int(got.size()).is_equal(3)
-	for i in range(mini(got.size(), 3)):
-		assert_float(float(got[i][0])).override_failure_message(
-			"editor polygon x differs after final-frame decoding").is_equal_approx(float(zones["player1"][i][0]), 0.02)
-		assert_float(float(got[i][1])).override_failure_message(
-			"editor polygon z differs after final-frame decoding").is_equal_approx(float(zones["player1"][i][1]), 0.02)
-	assert_int(_overlay().get_custom_zones()["player1"].size()).is_equal(3)
+	MapHost.remote_table_settings(main, {"terrain_layout": {
+		"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+	await E2EBoot.settle(get_tree())
+	MapHost.close_editor(main)
+	await E2EBoot.settle(get_tree())
+	_assert_custom_zones_at("two messages, after close", zones)
 	fake.sent.clear()
 	MapHost.remote_table_settings(main, {"deployment_type": 2})
 	await E2EBoot.settle(get_tree())
-	assert_int(_overlay().get_custom_zones()["player1"].size()).override_failure_message(
-		"a type-only refresh erased the guest's polygons").is_equal(3)
-	assert_int(ed.custom_zone_vertices_p1.size()).override_failure_message(
-		"a type-only refresh erased the editor's polygons").is_equal(3)
+	_assert_custom_zones_at("two messages, after type-only refresh", zones)
+	assert_array(_settings("deployment_type")).override_failure_message(
+		"the guest sent deployment settings back").is_empty()
+
+
+func test_guest_polygons_keep_their_place_when_they_arrive_after_the_turned_terrain(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	fake.is_host = false
+	var zones := _custom_zones_fixture()
+	MapHost.remote_table_settings(main, {"terrain_layout": {
+		"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+	await E2EBoot.settle(get_tree())
+	MapHost.remote_table_settings(main, {"deployment_type": 2, "custom_zones": zones})
+	await E2EBoot.settle(get_tree())
+	MapHost.close_editor(main)
+	await E2EBoot.settle(get_tree())
+	_assert_custom_zones_at("terrain then polygons, after close", zones)
+	fake.sent.clear()
+	MapHost.remote_table_settings(main, {"deployment_type": 2})
+	await E2EBoot.settle(get_tree())
+	_assert_custom_zones_at("terrain then polygons, after type-only refresh", zones)
 	assert_array(_settings("deployment_type")).override_failure_message(
 		"the guest sent deployment settings back").is_empty()

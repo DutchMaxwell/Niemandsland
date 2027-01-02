@@ -3174,8 +3174,8 @@ func _check_extended_guidelines() -> Dictionary:
 	return results
 
 
-## Adopt polygons from a remote deployment message in this editor's current table frame.
-func set_custom_zones_from_wire(wire: Dictionary) -> void:
+## Derive the editor's polygons from the overlay world points in the current table frame.
+func sync_custom_zones_from_overlay(zones: Dictionary) -> void:
 	var valid := _get_valid_cell_range()
 	var center := Vector2(
 		(valid.position.x + valid.size.x / 2.0) * GRID_SIZE_INCHES,
@@ -3184,9 +3184,8 @@ func set_custom_zones_from_wire(wire: Dictionary) -> void:
 	var turn := -deg_to_rad(grid_rotation_degrees)
 	for side in ["player1", "player2"]:
 		var cells: Array[Vector2] = []
-		for p in wire.get(side, []):
-			if p is Array and p.size() >= 2:
-				cells.append((Vector2(float(p[0]), float(p[1])) / 0.0254).rotated(turn) + center)
+		for p: Vector3 in zones.get(side, []):
+			cells.append((Vector2(p.x, p.z) / 0.0254).rotated(turn) + center)
 		if side == "player1":
 			custom_zone_vertices_p1.assign(cells)
 		else:
