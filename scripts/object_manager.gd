@@ -955,6 +955,11 @@ func get_selected_objects() -> Array[Node3D]:
 	return _selected_objects.duplicate()
 
 
+## The pieces the drag in flight has lifted: what its release judges.
+func lifted() -> Array:
+	return _drag_start_positions.keys()
+
+
 ## Selected miniature nodes (for the range-ring hotkey). Skips objectives/terrain/trays.
 func _selected_model_nodes() -> Array:
 	var out: Array = []
