@@ -3614,6 +3614,8 @@ func set_unit_embarked(unit: GameUnit, transport: GameUnit, embarked: bool,
 			if node == null or not is_instance_valid(node):
 				continue
 			if embarked:
+				if object_manager != null and object_manager.has_method("end_glide"):
+					object_manager.end_glide(node)
 				collect_spots.append([node.global_position.x, node.global_position.y,
 					node.global_position.z, node.rotation.y])
 				node.set_meta("embarked", true)
