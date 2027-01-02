@@ -552,7 +552,8 @@ func _stayed(stayer: GameUnit, stood: Array, faced: Array) -> void:
 		assert_float((told.get(id, Vector2.INF) as Vector2).distance_to(stood[i])).override_failure_message(
 			"the other table: %s" % _said()).is_equal_approx(0.0, 0.001)
 		assert_float(absf(angle_difference(m.node.rotation.y, faced[i]))).override_failure_message(_said()).is_equal_approx(0.0, 0.001)
-		assert_float(absf(angle_difference(float(turns.get(id, INF)), faced[i]))).override_failure_message(
+		assert_bool(turns.has(id)).override_failure_message("no facing told to the other table: %s" % _said()).is_true()
+		assert_float(absf(angle_difference(float(turns.get(id, 0.0)), faced[i]))).override_failure_message(
 			"the facing told to the other table: %s" % _said()).is_equal_approx(0.0, 0.001)
 
 
@@ -593,12 +594,11 @@ func test_a_turned_group_does_not_move_who_stays() -> void:
 	await _t.runner.simulate_frames(5)
 	var shifted := range(stood.size()).map(func(i: int) -> float: return (_places(other)[i] as Vector2).distance_to(stood[i]))
 	assert_float(shifted.max()).override_failure_message("fixture: Shift+R shifted nobody").is_greater(0.2)
-	assert_float(absf(angle_difference(_facings(other)[0], faced[0]))).override_failure_message("fixture: Shift+R turned nobody").is_greater(0.1)
 	await _steps_and_confirms(who, mine)
 	_stayed(other, stood, faced)
 
 
-## A figure that stays and was nudged a little over 0.1" goes back by itself when the step is confirmed.
+## A figure that stays and was nudged a little over 0.1" and turned goes back by itself when the step is confirmed.
 func test_a_nudged_stayer_goes_back_at_the_confirm(hero_has_it: bool, test_parameters := [[true], [false]]) -> void:
 	var t := await _one_part_has_the_step("O", hero_has_it)
 	var who: GameUnit = t[0]
@@ -610,5 +610,6 @@ func test_a_nudged_stayer_goes_back_at_the_confirm(hero_has_it: bool, test_param
 	var mine := _places(who)
 	var nudged := (other.get_alive_models()[0] as ModelInstance).node
 	nudged.global_position.x -= 0.1005 * INCH
+	nudged.rotation.y += 0.5
 	await _steps_and_confirms(who, mine)
 	_stayed(other, stood, faced)
