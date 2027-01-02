@@ -80,6 +80,26 @@ func _list(title: String, unit_name: String) -> Dictionary:
 				"range": 24, "attacks": 1, "count": 1, "specialRules": []}]}]}
 
 
+func test_ctrl_z_restores_the_spot_vanguard_measures_from() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.table_feet(Vector2(4, 4))
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var u := _t.unit("gff", 1, "Raiders", 1, 3, 0.0, 0.0, {}, ["Vanguard"])
+	u.unit_properties["faction_folder"] = "dark_brothers"
+	_figures_on_the_table()
+	var n := _node(u)
+	var z := -12.0 * 0.0254 - SoloController.model_base_radius_m(u.models[0])
+	await _t.drop(u.models[0], Vector3(0, 0, z), absf(z) / 0.0254)
+	var deployed: Array = u.unit_properties[VanguardPlacement.FROM]
+	await _drag_many([n], 8.0)
+	assert_array(u.unit_properties[VanguardPlacement.FROM]).is_not_equal(deployed)
+	assert_str(_undo()).contains("Take back")
+	assert_array(u.unit_properties[VanguardPlacement.FROM]).is_equal(deployed)
+	# Six inches forward from the first deployment, over ten from the second.
+	await _t.drop(u.models[0], n.global_position + Vector3(0, 0, 6.0 * 0.0254), 6.0)
+	assert_bool(_has_line("Vanguard: Raiders takes its free")).override_failure_message(_t.toast_text()).is_true()
+
+
 func test_ctrl_z_after_a_load_leaves_the_loaded_table_alone() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0)

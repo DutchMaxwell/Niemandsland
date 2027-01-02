@@ -23248,8 +23248,8 @@ func _on_unit_moved() -> void:
 	_check_separation_for_selected_units(false)
 
 
-func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
-	_vanguard.deployed_by(gu, peer)
+func _on_guest_deployed_unit(gu: GameUnit, peer: int, reported: Variant) -> void:
+	_vanguard.deployed_by(gu, peer, reported)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the
