@@ -7414,7 +7414,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var reported := func(entry: Dictionary) -> void: limited_notices.erase(entry.get("text", ""))
 	if not limited_notices.is_empty():
 		battle_log.entry_added.connect(reported)
-	var resolved := await _solo_ai_core_call(unit, report, parts[0]["target"], parts[0]["shots"], parts.slice(1))
+	var why: PackedStringArray = []
+	var resolved := await _solo_ai_core_call(unit, report, parts[0]["target"], parts[0]["shots"], parts.slice(1), why)
 	if is_instance_valid(battle_log) and battle_log.entry_added.is_connected(reported):
 		battle_log.entry_added.disconnect(reported)
 		_solo_log_limited_spent(limited_notices)
@@ -7429,9 +7430,6 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
 		_record_verb_volley(report, [])
 		return
-	var why: PackedStringArray = []   # P4.D-3 census: why this volley stays on the table beyond the units' own rules
-	if _solo_core_ai_h == 0:
-		why.append("no_handle")
 	if order.size() > 1:
 		why.append("split")
 	# The GDScript table no longer resolves volleys: a volley the rules core cannot resolve is held with one battle-log line naming
@@ -7594,11 +7592,13 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 ## test the body left to the core (`report["core_dangerous"]` = its dice, an end morale from its wounds included). True =
 ## the core took the activation. Anything else (no board, a refused call) leaves the table to resolve the volley, and
 ## pays an owed test first, on the table, so a refusal costs nothing but the old order.
-func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
+func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = [], why: PackedStringArray = []) -> bool:
 	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
 		or report.has("core_surprise") or report.has("core_turn")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
 	var board := _solo_ai_board_for(unit, report, target)
-	if board != 0 and (target != null or owed) \
+	if board == 0:
+		why.append("no_handle")   # a failed paid capture can leave the old board installed for cleanup
+	elif (target != null or owed) \
 			and await CoreActivation.run_ai_on_board(self, unit, report, target, board, shots, owed, rest):
 		if report.erase("core_dangerous"):
 			report["core_took_dangerous"] = true

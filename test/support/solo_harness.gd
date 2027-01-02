@@ -342,7 +342,7 @@ static func ai_cast_slot(
 		await main._run_ai_shooting(report)
 	else:
 		out["r"] = await main._solo_ai_core_call(unit, report, null, [])
-	release_ai_board(main, main._solo_core_ai_h)
+	release_ai_board(main)
 	return out
 
 
@@ -359,14 +359,11 @@ static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> D
 	return answer
 
 
-## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
-## (`table_paid`), the board that replaced it.
-static func release_ai_board(main: Node, h: int) -> void:
-	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	if main._solo_core_ai_h != h and main._solo_core_ai_h != 0:
-		core.release(main._solo_core_ai_h)
-	main._solo_core_ai_h = 0
-	core.release(h)
+## A refresh already released the previous board. Only the installed one belongs to the body.
+static func release_ai_board(main: Node) -> void:
+	if main._solo_core_ai_h != 0:
+		main.solo_controller._core_node_ready().release(main._solo_core_ai_h)
+		main._solo_core_ai_h = 0
 
 
 ## Current moving chain, in the same base format as the table coherency report.
@@ -428,9 +425,7 @@ static func ai_core_activation(
 		node.global_position = Vector3(end.x, node.global_position.y, end.z)
 	if call:
 		await main._solo_ai_core_call(unit, report, target, shots)
-	if int(main._solo_core_ai_h) != 0:
-		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
-	main._solo_core_ai_h = 0
+	release_ai_board(main)
 	return {"takes": takes, "start": start}
 
 
@@ -536,9 +531,12 @@ static func ai_shoot_through_core(
 	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
 	if after_capture.is_valid():
 		after_capture.call(main._solo_core_ai_h)
+	await ai_shoot_on_board(main, report)
+	release_ai_board(main)
+
+
+static func ai_shoot_on_board(main: Node, report: Dictionary) -> void:
 	await main._run_ai_shooting(report)
-	if int(main._solo_core_ai_h) != 0:
-		release_ai_board(main, main._solo_core_ai_h)
 
 
 ## Fire once with a fixed tray seed. The solo loop only captures a board for an eligible shooter.
@@ -868,7 +866,7 @@ static func ai_cast_and_beats(
 		report["core_beats"] = true
 	var marked := report.has("cast_door")
 	var ran: bool = await main._solo_ai_core_call(unit, report, target, shots)
-	release_ai_board(main, h)
+	release_ai_board(main)
 	return {
 		"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts
 	}
