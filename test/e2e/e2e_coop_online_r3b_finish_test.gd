@@ -886,6 +886,8 @@ func test_sort_table_while_partner_holds_clears_preview_so_ready_and_guide_proce
 	assert_bool(gmain.object_manager.is_dragging()).override_failure_message(
 		"Synced Sort Table must put down the partner's held drag").is_false()
 
+	for m in [hmain, gmain]:
+		m.object_manager.end_glides()   # else the walk home brings a figure back after it is placed anew
 	_move_both(pair, h1, Vector3(-0.3, 0.0, 0.3))
 	_move_both(pair, p1, Vector3(0.3, 0.0, 0.3))
 	_move_both(pair, ai1, Vector3(0.0, 0.0, -0.3))
@@ -914,6 +916,8 @@ func test_sort_table_while_partner_holds_clears_preview_so_ready_and_guide_proce
 
 	hmain2.object_manager.sort_table(true)
 	await _settle_both(pair2)
+	for m in [hmain2, gmain2]:
+		m.object_manager.end_glides()
 	_move_both(pair2, h2, Vector3(-0.3, 0.0, 0.3))
 	_move_both(pair2, p2, Vector3(0.3, 0.0, 0.3))
 	gnet2.set_local_ready(true)

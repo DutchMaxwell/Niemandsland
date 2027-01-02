@@ -78,7 +78,7 @@ func serialize_game_state() -> Dictionary:
 
 
 ## Run a save, an activation check or a correction synchronously at the confirmed positions: what another table holds in the hand
-## counts where it rests (`ObjectManager.read_at_rest`).
+## counts where it rests, and a walking unit where its walk ends (`ObjectManager.read_at_rest`).
 func with_standing_block(action: Callable) -> Variant:
 	if is_instance_valid(object_manager) and object_manager.has_method("finish_all_lowering"):
 		object_manager.finish_all_lowering()
@@ -87,7 +87,7 @@ func with_standing_block(action: Callable) -> Variant:
 		if tray is RegimentTray and not tray.preview.is_empty():
 			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
 			tray.global_transform = tray.stood
-	var result: Variant = object_manager.read_at_rest(action) if is_instance_valid(object_manager) and object_manager.has_method("read_at_rest") else action.call()
+	var result: Variant = object_manager.read_at_rest(action, false, true) if is_instance_valid(object_manager) and object_manager.has_method("read_at_rest") else action.call()
 	for tray in previews:
 		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
 			tray.global_transform = previews[tray].pose
