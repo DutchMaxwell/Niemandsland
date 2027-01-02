@@ -560,3 +560,13 @@ mod nearest_model_gap_tests {
         assert!((nearest_model_gap_in(&[[0.0, 9.0, 0.0]], [0.0, 0.0, 0.0])).abs() < 1e-6, "height is ignored");
     }
 }
+
+/// Use the same inch boundary as the simulation for a block, including f32 scene positions.
+pub fn footprint_gap_in(pa: V3, a: Footprint, pb: V3, b: Footprint) -> f64 {
+    let m = footprint_gap_m(pa, a, pb, b);
+    if matches!(a, Footprint::Rect { .. }) || matches!(b, Footprint::Rect { .. }) {
+        crate::regiment::inches(m)
+    } else {
+        m / crate::IN2M
+    }
+}

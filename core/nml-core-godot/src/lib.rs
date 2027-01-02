@@ -4153,7 +4153,7 @@ impl NmlCore {
     /// Roster indices in target order. Sight may re-enter this core, so do not borrow it across the call.
     #[func(gd_self)]
     fn table_spell_targets(_this: Gd<Self>, rows: VarArray, request: VarDictionary, sight: Callable) -> PackedInt64Array {
-        use nml_core::sim::{SpellUnit, TableCast, table_spell_targets};
+        use nml_core::sim::{SpellUnit, TableCast, spell_targets_by};
         let units: Vec<_> = rows.iter_shared().map(|row| {
             let d = row.try_to::<VarDictionary>().unwrap_or_default();
             let bases = d.get("bases").and_then(|v| v.try_to::<PackedFloat64Array>().ok()).unwrap_or_default();
@@ -4180,7 +4180,13 @@ impl NmlCore {
             needs_los: plain::flag(&request.get("needs_los").unwrap_or_default()),
             epoch: plain::int(&request.get("epoch").unwrap_or_default()).max(0) as u32,
         };
-        table_spell_targets(&units, &cast, |o, t| plain::flag(&sight.call(&[(o as i64).to_variant(), (t as i64).to_variant()])))
+        let pair = request.get("pair").and_then(|v| v.try_to::<Callable>().ok());
+        let gap = |o: usize, t: usize, link: bool| {
+            let reach = if link { units[o].conduit_in? } else { cast.range_in };
+            pair.as_ref()?.call(&[(o as i64).to_variant(), (t as i64).to_variant(),
+                link.to_variant(), reach.to_variant()]).try_to::<f64>().ok()
+        };
+        spell_targets_by(&units, &cast, gap, |o, t| plain::flag(&sight.call(&[(o as i64).to_variant(), (t as i64).to_variant()])))
             .into_iter().map(|i| i as i64).collect()
     }
 

@@ -475,8 +475,7 @@ pub fn nearest_contact_pair(a: &[ContactBase], b: &[ContactBase], vertical_in: O
             if vertical_in.is_some_and(|v| !within_melee_height(pa.at[1], pb.at[1], v)) {
                 continue;
             }
-            let gap = crate::geom::footprint_gap_m(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot)
-                / crate::IN2M;
+            let gap = crate::geom::footprint_gap_in(crate::geom::to_f32(pa.at), pa.foot, crate::geom::to_f32(pb.at), pb.foot);
             if gap < out.map_or(f64::INFINITY, |o| o.0) {
                 out = Some((gap, i, j));
             }

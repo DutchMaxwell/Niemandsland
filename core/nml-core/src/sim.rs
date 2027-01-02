@@ -14186,7 +14186,8 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, sight: impl Fn
     spell_targets_by(units, cast, |_, _, _| None, sight)
 }
 
-fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(usize, usize, bool) -> Option<f64>,
+/// Allow a live board to supply the reachable pair for a spell or a conduit link.
+pub fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(usize, usize, bool) -> Option<f64>,
     mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };

@@ -911,6 +911,31 @@ impl<'a> BlockReach<'a> {
     }
 }
 
+/// The first qualifying horizontal pair, for table rules that only need reach.
+/// The caller packs the origin (a bearer or the whole chain) required by that rule.
+/// An unreachable pair cannot lend its sight to a nearer model. No strike height applies.
+pub fn range_pair_in(
+    from: &[SnapModel], to: &[SnapModel], ask: &SightAsk, zones: &[Zone], blockers: &[Blocker],
+) -> f64 {
+    let epoch = ask.rules_epoch;
+    let cylinder = |chain: &[SnapModel]| {
+        let r = holder_radius_m(chain, epoch);
+        let h = chain_height_m(chain, epoch);
+        move |m: &SnapModel| Cyl { c: [m.p[0], m.p[2]], r, y0: m.p[1], y1: m.p[1] + h }
+    };
+    let (source, target) = (cylinder(from), cylinder(to));
+    for a in from {
+        for b in to {
+            let gap = geom::footprint_gap_in(geom::to_f32(a.p), a.footprint(epoch), geom::to_f32(b.p), b.footprint(epoch));
+            if gap <= ask.reach_in && (ask.waive_los ||
+                has_los(&source(a), &target(b), ask.to_aircraft, zones, blockers)) {
+                return gap;
+            }
+        }
+    }
+    f64::INFINITY
+}
+
 /// `main._solo_sighted_count` :4125-4147 for ONE weapon: the member's alive
 /// models that have both range and sight to the target unit, whose models
 /// INCLUDE its attached heroes' (:4131-4135).
@@ -1075,8 +1100,8 @@ pub fn sighted_in_snapshot(
     sighted_indices(&own, &targets, range_m, true, ask.first_hit, |i, j| {
         let (sp, tp) = (own[i], targets[j]);
         if let Some(feet) = &feet {
-            let gap = geom::footprint_gap_m(geom::to_f32(sp), feet[i], geom::to_f32(tp), target[j].footprint(epoch));
-            if gap / IN2M > ask.reach_in { return false; }
+            let gap = geom::footprint_gap_in(geom::to_f32(sp), feet[i], geom::to_f32(tp), target[j].footprint(epoch));
+            if gap > ask.reach_in { return false; }
         }
         ask.waive_los
             || has_los_skipping(

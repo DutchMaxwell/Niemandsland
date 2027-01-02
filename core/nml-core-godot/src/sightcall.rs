@@ -193,6 +193,15 @@ impl NmlSight {
         PackedFloat64Array::from(&out[..])
     }
 
+    /// One reachable pair, or infinity. Unlike a tracer this asks every supplied source member.
+    #[func]
+    fn range_pair_in(&self, from: PackedFloat64Array, to: PackedFloat64Array, reach_in: f64,
+        needs_sight: bool, to_aircraft: bool, epoch: i64) -> f64 {
+        let ask = SightAsk { reach_in, waive_los: !needs_sight, to_aircraft,
+            rules_epoch: u32::try_from(epoch).unwrap_or(0), ..Default::default() };
+        sight::range_pair_in(&snap_of(from.as_slice()), &snap_of(to.as_slice()), &ask, &self.zones, &self.blockers)
+    }
+
     /// Terrain sight between unit centres, with the living counts of both chains.
     #[func]
     fn unit_terrain_los(&self, from: PackedFloat64Array, to: PackedFloat64Array, from_alive: i64,
@@ -256,6 +265,20 @@ impl NmlSight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_regiment_limit_reaches_both_ways() {
+        let row = |z| snap_of(&[0., 0., z, 0.0125, -25., 25., 0., 0.]);
+        let a = row(-1.6307831529616124e-8);
+        let b = row(0.6345999836921692);
+        let ask = SightAsk { reach_in: 24., waive_los: true, rules_epoch: 273, ..Default::default() };
+        for (from, to) in [(&a, &b), (&b, &a)] {
+            assert_eq!(sight::sighted_in_snapshot(from, to, &ask, &[], &[], |_| false, None), 1);
+            assert_eq!(sight::range_pair_in(from, to, &ask, &[], &[]), 24.0);
+            let short = SightAsk { reach_in: 23.999, ..ask };
+            assert!(sight::range_pair_in(from, to, &short, &[], &[]).is_infinite());
+        }
+    }
 
     #[test]
     fn regiment_row_sight_keeps_the_reachable_pair() {
