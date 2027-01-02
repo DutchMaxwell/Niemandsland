@@ -204,6 +204,30 @@ func test_a_landing_at_the_start_counts_after_the_link_was_lost() -> void:
 	assert_dict(CoreActivation.bands(_t.main, _unit("Mine"))).is_equal({"advance": 0.0, "rush": 6.0, "charge": 6.0})
 
 
+## The same for a joined unit of which only the Captain was set down: after the lost link he stays where he landed, has no second landing
+## and alone moves less for it.
+func test_a_heros_own_landing_counts_after_the_link_was_lost() -> void:
+	await _table("aof", true)
+	_t.need_epoch(AiActRecorder.EPOCH_JOINED_EXTRA_MOVES)
+	_unit("Captain").unit_properties.merge({"faction_folder": "shadow_stalkers", "special_rules": ["Ethereal"]}, true)
+	var stood := [_at("Mine"), _at("Captain")]
+	assert_bool(await _t.start_and_land(_unit("Mine"), 1.5)).override_failure_message("fixture: no ring:\n" + _log()).is_true()
+	var landed := [_at("Mine"), _at("Captain")]
+	assert_array(landed[0]).is_equal(stood[0])
+	assert_float((landed[1][0].x - stood[1][0].x) / INCH).is_equal_approx(1.5, 0.02)
+	for called: String in ["Mine", "Captain"]:
+		for key: String in ["teleport_used_this_activation", "teleport_activation", "teleport_to"]:
+			_unit(called).unit_properties.erase(key)
+	_t.net.replay_on_host(_unit("Mine"), ["start_landing"])
+	_t.net.is_host = false
+	await _rejoin()
+	assert_bool(await _t.start_and_land(_unit("Mine"), 1.5)).override_failure_message("a second landing:\n" + _log()).is_false()
+	assert_array([_at("Mine"), _at("Captain")]).is_equal(landed)
+	assert_int(_said("Ethereal: Captain has landed in this activation already")).override_failure_message(_log()).is_equal(1)
+	assert_bool(_unit("Captain").unit_properties.has("teleport_activation")).is_true()
+	assert_bool(_unit("Mine").unit_properties.has("teleport_activation")).is_false()
+
+
 ## Mine has begun and walked when Sort Table sends everybody home, at the table of `who`.
 func _sorted_under_mine(who: String) -> Array:
 	await _table()
@@ -922,14 +946,44 @@ func test_a_shaken_block_has_its_pivot_again() -> void:
 	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
 
 
-func test_activate_loses_the_link_during_reanimation(host: bool, pause: bool,
-		test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+func _wounded_robots() -> GameUnit:
 	await _table("gf", false, _row("a", "Mine", 2))
 	var mine := _unit("Mine")
 	mine.unit_properties["special_rules"] = ["Reanimation"]
 	mine.unit_properties["faction_folder"] = "robot_legions"
 	mine.models[1].wounds_current = 0
 	mine.models[1].is_alive = false
+	return mine
+
+
+## A guest switches from Automatic to Manual. The relay stays connected even if the host goes away during the roll.
+func test_manual_embark_waits_for_reanimation(pause: bool, test_parameters := [[false], [true]]) -> void:
+	var mine := await _wounded_robots()
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	var truck := _t.unit("gf", 1, "Truck", 1, 6, -3.0, 14.0, {}, ["Transport(6)"])
+	var wheel: RadialMenuController = _t.main.radial_menu_controller
+	var context := {"game_unit": mine}
+	wheel._append_transport_items(mine, context, [])
+	assert_array(context.get("embark_targets", [])).is_equal([truck])
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		rolls[0] += 1
+		if pause:
+			ArmyImportFlow.host_paused(_t.main))
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await wheel._on_action_selected("embark_0", context)
+	assert_int(rolls[0]).is_equal(1)
+	assert_bool(_t.net.is_multiplayer_active()).is_true()
+	assert_bool(mine.unit_properties.has("activation_started_round")).is_equal(not pause)
+	assert_bool(_t.main.opr_army_manager.transport_of(mine) == truck).is_equal(not pause)
+	assert_bool(mine.is_activated).is_equal(not pause)
+	assert_array(_frames("sync_unit_embark")).has_size(int(not pause))
+	assert_array(_marks()).is_equal([] if pause else [[mine.unit_id, true]])
+
+
+func test_activate_loses_the_link_during_reanimation(host: bool, pause: bool,
+		test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+	var mine := await _wounded_robots()
 	var before := _state()
 	_t.net.is_host = host
 	var rolls := [0]
