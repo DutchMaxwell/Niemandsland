@@ -4735,8 +4735,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if _coop_guided_running():
 		_coop_forget_local_ready()
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
-	if s.get("redeploy_coop") is Dictionary:
-		_redeploy_setup.restore_coop(self, s["redeploy_coop"])
+	_redeploy_setup.restore_coop(self, s.get("redeploy_coop", {}))
 	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])

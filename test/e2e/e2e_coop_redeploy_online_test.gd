@@ -6,6 +6,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/coop_online_r3_facade.gd")
 const Setup := preload("res://test/support/redeploy_facade.gd")
 const NetworkManager := preload("res://scripts/network_manager.gd")
+const ObjectManagerScript := preload("res://scripts/object_manager.gd")
 
 
 class WiredNet extends NetworkManager:
@@ -15,6 +16,7 @@ class WiredNet extends NetworkManager:
 	var peers_by_id: Dictionary = {}
 	var sent: Array = []
 	var connected := true
+	var accepted_moves := 0   # move and turn batches this table sent as done, not as a hand still moving
 
 	func is_multiplayer_active() -> bool:
 		return connected
@@ -40,6 +42,8 @@ class WiredNet extends NetworkManager:
 	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 		if not connected:
 			return
+		if method.ends_with("_objects_batch_networked") and args.size() == 1:
+			accepted_moves += 1
 		for pid in peers_by_id:
 			if int(pid) == my_peer or (target_peer != 0 and int(pid) != target_peer):
 				continue
@@ -342,6 +346,8 @@ func test_the_partner_waits_while_the_room_state_carries_the_hosts_question(time
 	await _drag_node(room, gmain, _node(p, "g"), Vector3(0.35, 0.0, -0.30))
 	assert_vector(_node(p, "g").global_position).is_equal_approx(at, EPS)
 	assert_str(Setup.last_toast(gmain)).is_equal("Re-Deployment: waiting for P1.")
+	Setup.deliver_room_without_question(hmain, gmain)
+	assert_dict(Setup.coop_redeploy_state(gmain)).override_failure_message("a state without the question ends it").is_empty()
 
 	Setup.restore_question(hmain, {})
 	assert_dict(Setup.coop_redeploy_state(hmain)).override_failure_message("no question stays no question").is_empty()
@@ -349,6 +355,53 @@ func test_the_partner_waits_while_the_room_state_carries_the_hosts_question(time
 	await E2EBoot.settle(get_tree(), 4)
 	await _drag_node(room, gmain, _node(p, "g"), Vector3(0.35, 0.0, -0.30))
 	assert_float(_node(p, "g").global_position.z).override_failure_message("free again").is_greater(at.z + 0.1)
+
+
+func test_a_unit_already_in_the_partners_hand_goes_back_when_the_question_arrives(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var gmain: Node = room["gmain"]
+	var p := _mirror_unit(room, 2, "u_p", "PartnerGuard", Vector3(0.35, 0.0, -0.45))
+	await E2EBoot.settle(get_tree(), 4)
+	var node := _node(p, "g")
+	var at := node.global_position
+	var turn := node.rotation.y
+	var to := Vector3(0.35, 0.0, -0.20)
+	var cam := Facade.focus_table_for_input(gmain, room["mains"], (at + to) * 0.5)
+	await E2EBoot.settle(get_tree(), 2)
+	var vp := gmain.get_viewport()
+	var p0 := cam.unproject_position(at + Vector3(0.0, 0.04, 0.0))
+	var p1 := cam.unproject_position(to)
+	Setup.select_objects(gmain, [])
+	E2EBoot.click_canvas(vp, p0, true)
+	await E2EBoot.settle(get_tree(), 2)
+	E2EBoot.motion_canvas(vp, p0.lerp(p1, 0.6), p0.lerp(p1, 0.6) - p0, MOUSE_BUTTON_MASK_LEFT)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_float(node.global_position.z).override_failure_message("fixture: the partner is not dragging").is_greater(at.z + 0.05)
+	var r := InputEventKey.new()
+	r.keycode = KEY_R
+	r.physical_keycode = KEY_R
+	r.pressed = true
+	vp.push_input(r)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_float(_node(p).global_position.z).override_failure_message("fixture: the host sees the drag").is_greater(at.z + 0.05)
+	var moves: int = gmain.network_manager.accepted_moves
+
+	Setup.restore_question(hmain, _question())
+	Setup.broadcast_room(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	E2EBoot.motion_canvas(vp, p1, p1 - p0.lerp(p1, 0.6), MOUSE_BUTTON_MASK_LEFT)
+	await E2EBoot.settle(get_tree(), 2)
+	r = r.duplicate()
+	r.pressed = false
+	vp.push_input(r)
+	E2EBoot.click_canvas(vp, p1, false)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_vector(node.global_position).override_failure_message("the guest's table").is_equal_approx(at, EPS)
+	assert_float(absf(angle_difference(node.rotation.y, turn))).override_failure_message("the guest's facing").is_less(0.05)
+	assert_int(gmain.network_manager.accepted_moves).override_failure_message("no move was sent").is_equal(moves)
+	await get_tree().create_timer(ObjectManagerScript.PREVIEW_LEASE_S + 1.0).timeout   # the host's preview of the drag runs out
+	assert_vector(_node(p).global_position).override_failure_message("the host's table").is_equal_approx(at, EPS)
 
 
 func test_a_start_that_does_not_fit_the_unit_empties_the_hand(timeout := 120000) -> void:

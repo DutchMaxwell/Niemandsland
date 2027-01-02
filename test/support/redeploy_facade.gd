@@ -95,3 +95,9 @@ static func select_objects(main: Node, objs: Array) -> void:
 	for o in objs:
 		main.object_manager._add_to_selection(o)
 
+
+## The host's room state as a host without the question sends it, delivered to `guest`.
+static func deliver_room_without_question(host: Node, guest: Node) -> void:
+	var state: Dictionary = host._build_coop_room_state()
+	state.erase("redeploy_coop")
+	guest._apply_coop_room_state(state)
