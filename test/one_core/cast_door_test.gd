@@ -373,7 +373,7 @@ func test_a_spells_morale_die_does_not_end_the_cast_leg_before_a_joined_heros_sp
 		CoreShadow.tap.clear()
 		if rolls.any(func(r: Dictionary) -> bool: return str(r["kind"]) == "morale"):
 			seen_morale = true
-		var hero_stage: bool = _rec.calls.any(func(c: String) -> bool: return c.begins_with("begin Herald casts Flame of Destruction"))
+		var hero_stage: bool = _rec.calls.any(func(c: String) -> bool: return c.begins_with("begin Herald (with Daemon) casts Flame of Destruction"))
 		var cast_dice := rolls.filter(func(r: Dictionary) -> bool: return str(r["leg"]) == "cast").size()
 		if not ok or not hero_stage or cast_dice != 2:
 			bad.append("seed %d: ok %s, hero stage %s, cast dice %d, calls %s, rolls %s, lines %s" % [
