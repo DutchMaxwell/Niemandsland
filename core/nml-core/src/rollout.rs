@@ -337,10 +337,14 @@ pub(crate) fn battleborn_recovery_roll(
     rng: &mut GodotRng,
     joined_once: bool,
 ) {
-    if joined_once && state.attached_to.get(i).copied().flatten().is_some() {
+    let us = &statics[state.roster.profile[i]];
+    // Once the squad falls its standing Hero is the unit, just as on the table.
+    if joined_once && state.attached_to.get(i).copied().flatten().is_some_and(|host| {
+        !rule_on(us.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_RECOVERY)
+            || crate::sim::rules_member(state, host, us.rules_epoch) != i
+    }) {
         return;
     }
-    let us = &statics[state.roster.profile[i]];
     let target = us.battleborn_recover_target;
     if target == 0 || !state.shaken[i] || state.alive[i] == 0 {
         return;
@@ -936,6 +940,35 @@ mod tests {
             let mut rng = GodotRng::new(seed);
             rollout::battleborn_recovery_roll(&statics0, &mut st, 0, &mut rng, true);
             assert!(st.shaken[0], "no rule, no recovery");
+        }
+    }
+
+    #[test]
+    fn a_lone_hero_rolls_one_recovery_die_from_epoch_274() {
+        let mut pair = crate::mv::turned_oval_test::pair(0.120, [0.0; 2], true);
+        pair.shaken.fill(true);
+        for epoch in [273, 274] {
+            let statics = vec![UnitStatic { rules_epoch: epoch, battleborn_recover_target: 4, ..Default::default() }; pair.profiles.list.len()];
+            for host_alive in [true, false] {
+                for seed in 0..64 {
+                    let mut st = pair.clone();
+                    if !host_alive {
+                        st.alive[0] = 0;
+                        st.positions[0].clear();
+                        st.wounds[0].clear();
+                    }
+                    let mut rng = GodotRng::new(seed);
+                    for i in 0..st.units() {
+                        super::round_start_refresh(&statics, &mut st, i);
+                        super::battleborn_recovery_roll(&statics, &mut st, i, &mut rng, true);
+                    }
+                    let mut reference = GodotRng::new(seed);
+                    let recovers = (host_alive || epoch >= 274) && reference.randi_range(1, 6) >= 4;
+                    assert_eq!(st.shaken[1], !recovers);
+                    assert_eq!(st.shaken[0], !host_alive || !recovers);
+                    assert_eq!(rng.state_i64(), reference.state_i64(), "epoch {epoch}, host alive {host_alive}");
+                }
+            }
         }
     }
 
