@@ -160,7 +160,7 @@ func test_a_moved_cumbersome_human_unit_names_the_rule_on_a_target_pick(timeout 
 	assert_bool(await _main.core_activation_start(gunner)).override_failure_message("no Start").is_true()
 	(gunner.models[0] as ModelInstance).node.global_position.x += 0.11 * INCH
 	assert_bool(_main.attacked_unit_drag_refused(gunner, 0.11)).override_failure_message("the drop was refused").is_false()
-	var verdict: String = _main._solo_validate_target(gunner, foe, false)
+	var verdict: String = ShotFacade.validate_target(_main, gunner, foe, false)
 	CoreActivation.close_session(_main, gunner.unit_id)
 	assert_str(verdict).override_failure_message("the refusal names the rule: %s" % verdict) \
 		.is_equal("Cumbersome: Walker moved, so it cannot shoot this activation")

@@ -42,3 +42,8 @@ static func picking(main: Node) -> bool:
 ## The refusal text of a shot verdict: the core's rows worded for the player.
 static func target_refusal(main: Node, attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
 	return main._solo_target_refusal(attacker, target, v)
+
+
+## The target verdict of a shot or a charge, as the target pick asks the core door.
+static func validate_target(main: Node, attacker: GameUnit, target: GameUnit, melee: bool) -> String:
+	return main._solo_validate_target(attacker, target, melee)
