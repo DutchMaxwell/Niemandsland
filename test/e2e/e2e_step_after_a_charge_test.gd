@@ -564,7 +564,7 @@ func test_a_turned_group_does_not_move_who_stays() -> void:
 	_t.runner.simulate_key_press(KEY_SHIFT)
 	_t.runner.simulate_key_press(KEY_R)
 	await _t.runner.simulate_frames(3)
-	E2EBoot.motion_canvas(_t.main.get_viewport(), Vector2(900, 300))
+	load("res://test/e2e/e2e_boot.gd").motion_canvas(_t.main.get_viewport(), Vector2(900, 300))
 	await get_tree().create_timer(0.2).timeout
 	_t.runner.simulate_key_release(KEY_R)
 	_t.runner.simulate_key_release(KEY_SHIFT)
