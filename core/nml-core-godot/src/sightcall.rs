@@ -272,6 +272,10 @@ mod tests {
         let a = row(-1.6307831529616124e-8);
         let b = row(0.6345999836921692);
         let ask = SightAsk { reach_in: 24., waive_los: true, rules_epoch: 273, ..Default::default() };
+        let mut both = row(0.7);
+        both.extend(row(0.1));
+        let sorted = SightAsk { reach_in: f64::INFINITY, ..ask };
+        assert!(sight::range_pair_in(&a, &both, &sorted, &[], &[]) < 3.0);
         for (from, to) in [(&a, &b), (&b, &a)] {
             assert_eq!(sight::sighted_in_snapshot(from, to, &ask, &[], &[], |_| false, None), 1);
             assert_eq!(sight::range_pair_in(from, to, &ask, &[], &[]), 24.0);

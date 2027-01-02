@@ -911,7 +911,7 @@ impl<'a> BlockReach<'a> {
     }
 }
 
-/// The first qualifying horizontal pair, for table rules that only need reach.
+/// Closest qualifying horizontal pair, including for reports and lender ordering.
 /// The caller packs the origin (a bearer or the whole chain) required by that rule.
 /// An unreachable pair cannot lend its sight to a nearer model. No strike height applies.
 pub fn range_pair_in(
@@ -924,16 +924,17 @@ pub fn range_pair_in(
         move |m: &SnapModel| Cyl { c: [m.p[0], m.p[2]], r, y0: m.p[1], y1: m.p[1] + h }
     };
     let (source, target) = (cylinder(from), cylinder(to));
+    let mut best = f64::INFINITY;
     for a in from {
         for b in to {
             let gap = geom::footprint_gap_in(geom::to_f32(a.p), a.footprint(epoch), geom::to_f32(b.p), b.footprint(epoch));
-            if gap <= ask.reach_in && (ask.waive_los ||
+            if gap < best && gap <= ask.reach_in && (ask.waive_los ||
                 has_los(&source(a), &target(b), ask.to_aircraft, zones, blockers)) {
-                return gap;
+                best = gap;
             }
         }
     }
-    f64::INFINITY
+    best
 }
 
 /// `main._solo_sighted_count` :4125-4147 for ONE weapon: the member's alive
