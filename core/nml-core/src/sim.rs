@@ -2043,7 +2043,7 @@ pub fn blast_neighbours(state: &State, ti: usize, spread_in: f64) -> Vec<(usize,
     (0..state.units())
         .filter(|&v| v != ti && state.player[v] == state.player[ti] && state.alive[v] > 0 && !state.positions[v].is_empty())
         .filter(|&v| match RangePair::new(state, ti, v, state.command_epoch) {
-            Some(pair) => pair.gap_in(|_, _| true) <= spread_in,
+            Some(pair) => pair.within(spread_in),
             None => (0..state.positions[ti].len()).any(|k| (0..state.positions[v].len()).any(|j| gap_in(ti, k, v, j) <= spread_in)),
         })
         .map(|v| (v, state.alive[v]))
@@ -6167,7 +6167,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     if base_ranges(state, from, e, rules_epoch) {
         let arc = crate::regiment::shooting_arc(state, from, rules_epoch);
-        return state.sees_idx(from, e) && sight::block_reach(state, from, e, range_in, rules_epoch, arc, None, true, false).0 > 0;
+        return state.sees_idx(from, e) && sight::BlockReach::new(state, from, e, rules_epoch, true).measure(Some(range_in), arc, None).0 > 0;
     }
     state.sees_idx(from, e)
         && crate::regiment::front_arc_open(state, from, e, rules_epoch)
@@ -6188,7 +6188,7 @@ pub(crate) fn valid_shot_target_on(
         let zones = board_zones(t, seams.shelf_sight, epoch);
         let blockers = sight::blockers_of(state, from, e, epoch);
         let arc = crate::regiment::shooting_arc(state, from, epoch);
-        return sight::block_reach(state, from, e, range_in, epoch, arc, Some((&zones, &blockers)), true, false).0 > 0;
+        return sight::BlockReach::new(state, from, e, epoch, true).measure(Some(range_in), arc, Some((&zones, &blockers))).0 > 0;
     }
     valid_shot_target(state, from, e, range_in, seams.rules_epoch)
         && board.filter(|t| t.is_valid()).is_none_or(|t| {
@@ -7463,7 +7463,7 @@ fn block_pick_gap(state: &State, from: usize, to: usize, sight: bool, chain: boo
     if let Some(t) = board.filter(|_| sight) {
         let zones = board_zones(t, seams.shelf_sight, epoch);
         let blockers = sight::blockers_of(state, from, to, epoch);
-        return Some(sight::block_reach(state, from, to, f64::INFINITY, epoch, None, Some((&zones, &blockers)), chain, false).1);
+        return Some(sight::BlockReach::new(state, from, to, epoch, chain).measure(None, None, Some((&zones, &blockers))).1);
     }
     if chain { block_target_gap(state, from, None, to, epoch) } else { Some(unit_gap_in(state, from, to, epoch)) }
 }
@@ -7507,7 +7507,7 @@ fn modifier_distance_in(state: &State, si: usize, ti: usize, seams: Seams) -> f6
 }
 
 /// `EPOCH_86_VOLLEY_HEIGHT_REACH` (`volley_distance_in` over `distance_in`): the played volley's modifier distance
-/// counts only the model pairs within the vertical reach (3" from `EPOCH_73_V36`, `melee_vertical_in`), and a unit with no pair in reach keeps
+/// except for block measurements from 273, counts only the model pairs within the vertical reach (3" from `EPOCH_73_V36`, `melee_vertical_in`), and a unit with no pair in reach keeps
 /// the HORIZONTAL unit-centre distance. Before, a unit on a platform measured as close as the ground beside it, so the Valiant gate and the
 /// over-9" modifiers read "inside 9"" in the core and "beyond" on the table. Step path only (`sighting`), like the sight gate.
 fn volley_distance_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
@@ -7536,7 +7536,7 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
         for b in side(ti) {
             if state.alive[b] <= 0 { continue; }
             if let Some(pair) = RangePair::new(state, a, b, seams.rules_epoch) {
-                gap = gap.min(pair.gap_in(|i, j| reach_m.is_none_or(|r| (state.positions[a][i][1] - state.positions[b][j][1]).abs() <= r)));
+                gap = gap.min(pair.gap_in(|_, _| true));
                 continue;
             }
             let (sa, sb) = (shapes(state, a), shapes(state, b));
@@ -9098,7 +9098,7 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
             let terrain = board.filter(|_| !narrow && cast.needs_los);
             let view = terrain.map(|b| (board_zones(b, seams.shelf_sight, epoch), sight::blockers_of(source, o, t, epoch)));
             let sight = view.as_ref().map(|(z, b)| (z.as_slice(), b.as_slice()));
-            Some(sight::block_reach(source, o, t, f64::INFINITY, epoch, None, sight, !narrow, true).1)
+            Some(sight::BlockReach::new(source, o, t, epoch, !narrow).measure(None, None, sight).1)
         };
         pairs += spell_targets_by(&rows, &cast, block_gap, |o, t| match &sources[o] {
             Cow::Owned(s) => rule_sight(s, board, o, t, seams),
@@ -10917,6 +10917,7 @@ fn sighted_profiles_of(
     let guided_shoot = guided.then(|| us.indirect_stamp.indirect_copies(&us.shoot));
     let granted_unstop = shooting_unstoppable_granted(statics, state, mi, Some(ti), sc.rules_epoch);
     let arc = crate::regiment::shooting_arc(state, mi, sc.rules_epoch);
+    let bases = base_ranges(state, mi, ti, sc.rules_epoch).then(|| sight::BlockReach::new(state, mi, ti, sc.rules_epoch, true));
     for (i, p) in guided_shoot.as_deref().unwrap_or(&us.shoot).iter().enumerate() {
         let printed = printed_reach_in(p, granted, mark_range, spell_vs, true);
         let unstop = p.unstoppable || granted_unstop;
@@ -10932,9 +10933,13 @@ fn sighted_profiles_of(
         // sight as if in line of sight": the range gate stays, the sight test
         // goes (main.gd:4136-4138).
         let lost = p.indirect_los_needs_hold && !held; // Rules 3.6 (SHO-01a): the waiver needs Hold
-        let seen = sight::sighted_count(state, zones, &blockers, mi, ti, reach,
-            profile_waives_sight(p.indirect, p.indirect_ignores_los.unwrap_or(true) && !lost, own_indirect, mark_indirect),
-            rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), arc, sc.rules_epoch);
+        let indirect = profile_waives_sight(p.indirect, p.indirect_ignores_los.unwrap_or(true) && !lost, own_indirect, mark_indirect);
+        let seen = if let Some(bases) = &bases {
+            bases.measure(Some(reach), arc.filter(|_| !indirect), (!indirect).then_some((zones, &blockers))).0
+        } else {
+            sight::sighted_count(state, zones, &blockers, mi, ti, reach, indirect,
+                rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), arc, sc.rules_epoch)
+        };
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
             sc.reach[i] = reach;
@@ -15592,7 +15597,13 @@ fn reply_threat_core_with(
             }
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
-            let (charge_gap, charge_reach) = if o.by_speed {
+            // The standing volley just measured this exact edge. With a single allowance
+            // there is no second member to compare and no fallback gap to compute.
+            let (charge_gap, charge_reach) = if o.by_speed && o.range_edge && base_ranges(state, e, m, state.command_epoch)
+                && !crate::model_allowance::varies(state, e, rules_epoch) && !crate::model_allowance::by_member(state, e, rules_epoch)
+            {
+                (d.max(0.0), crate::gate::own_charge_in(state, statics, o.board, e, m))
+            } else if o.by_speed {
                 speed_charge_in(statics, state, o.board, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)

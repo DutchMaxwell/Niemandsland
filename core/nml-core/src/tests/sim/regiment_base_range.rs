@@ -94,7 +94,7 @@ fn spell_and_rule_pick_measure_the_same_corners_at_twelve_inches() {
             units[0].spells = vec![bolt];
             assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), usize::from(pick.is_some()));
             st.positions[2][0][1] = 3.01 * IN2M;
-            assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), 0);
+            assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), usize::from(epoch == BASES && pick.is_some()));
             st.positions[2][0][1] = 0.0;
             for actual in [spell_reach_in(&st, 0, 2, epoch), utility_reach_in(&st, 0, 2, epoch)] {
                 assert!((actual - (gap + extra)).abs() < 3e-6, "epoch {epoch}, gap {gap}, got {actual}");
@@ -161,7 +161,7 @@ fn join(st: &mut State, host: usize, hero: usize) {
 }
 
 #[test]
-fn occupied_bases_only_and_height_is_checked_per_pair() {
+fn volley_uses_occupied_bases_even_above_melee_height() {
     let (mut st, _, seams) = table(BASES);
     // Two files in the front, just one in the rear. The target lies behind the empty slot.
     stand(&mut st, 0, 0.0, 0.0, 25.0);
@@ -175,7 +175,7 @@ fn occupied_bases_only_and_height_is_checked_per_pair() {
         assert!((gap(&st, a, b) * IN2M - HALF).abs() < 1e-10);
     }
     st.positions[0][2][1] = 4.0 * IN2M;
-    assert!((volley_distance_in(&st, 0, 2, seams) * IN2M - 0.025).abs() < 1e-10);
+    assert!((volley_distance_in(&st, 0, 2, seams) * IN2M - HALF).abs() < 1e-10);
     st.positions[2][0][0] = 0.025;
     assert_eq!(gap(&st, 0, 2), 0.0);
     st.positions[2].clear();
@@ -294,4 +294,74 @@ fn the_charge_precheck_replaces_a_round_estimate_only_from_the_new_epoch() {
             assert_eq!(result.out_of_band, if epoch < BASES { corner } else { !corner });
         }
     }
+}
+
+#[test]
+fn bounded_queries_match_the_edge_by_edge_minimum() {
+    let (mut st, _, _) = table(BASES);
+    for a in [0.0, FRAC_PI_4, -0.31] {
+        for b in [a, a + FRAC_PI_2, -1.02, 0.001, 2.85] {
+            for disc in [false, true] {
+                stand(&mut st, 0, 0.0, a, 50.0);
+                stand(&mut st, 2, 0.0, b, 75.0);
+                if disc { st.regiment[2] = None; }
+                extra(&mut st, 2, [0.12, 0.0, -0.09]);
+                for i in -10..=10 {
+                    for j in -8..=8 {
+                        st.positions[2][0] = [i as f64 * 0.013, 0.0, j as f64 * 0.017];
+                        let expected = crate::regiment::gap_in(&st, 0, 2).unwrap();
+                        for (u, v) in [(0, 2), (2, 0)] {
+                            let pair = RangePair::new(&st, u, v, BASES).unwrap();
+                            let actual = pair.gap_in(|_, _| true);
+                            assert!((actual - expected).abs() < 1e-10, "{i} {j} {a} {b}: {actual} vs {expected}");
+                            for limit in [expected - 1e-7, expected + 1e-7] {
+                                assert_eq!(pair.within(limit), expected <= limit);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn negative_range_does_not_include_contact() {
+    let (mut st, _, _) = table(BASES);
+    for u in [0, 2] { stand(&mut st, u, 0.0, 0.0, 25.0); }
+    let pair = RangePair::new(&st, 0, 2, BASES).unwrap();
+    assert!(pair.gap_from_in(0, -1e-13, |_| true).is_infinite());
+}
+
+#[test]
+fn the_nearer_raised_model_counts_for_spells_and_shots() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0.0, FRAC_PI_2, 25.0);
+    stand(&mut st, 2, 11.9 * IN2M + 2.0 * HALF, 0.0, 25.0);
+    st.positions[2][0][1] = 3.01 * IN2M;
+    extra(&mut st, 2, [12.9 * IN2M + 2.0 * HALF, 0.0, 0.0]);
+    let bolt = Spell { name: "bolt".into(), status: "modeled".into(), threshold: 1, range_in: 12.0,
+        target_count: 1, effect_kind: "damage".into(), effect_hits: 3, needs_los: true, ..Default::default() };
+    assert_eq!(best_spell_target(&units, &st, 0, 0, &bolt, &[true; 4], &[(0, 0)], (seams, None)), Some((2, 0)));
+    units[0].spells = vec![bolt];
+    assert_eq!(sight::sighted_count(&st, &[], &[], 0, 2, 12.0, false, true, None, BASES), 1);
+    assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), 1);
+    assert!((volley_distance_in(&st, 0, 2, seams) - 11.9).abs() < 1e-10);
+}
+
+#[test]
+fn a_conduit_above_melee_height_still_lends_its_reach() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0.0, 0.0, 25.0);
+    stand(&mut st, 1, 5.9 * IN2M + 2.0 * HALF, 0.0, 25.0);
+    stand(&mut st, 2, 10.0 * IN2M + 4.0 * HALF, 0.0, 25.0);
+    for u in [1, 2] { st.positions[u][0][1] = 3.01 * IN2M; }
+    units[1].spell_conduit = true;
+    units[1].spell_conduit_reach_in = 6.0;
+    let bolt = Spell { name: "bolt".into(), status: "modeled".into(), threshold: 1, range_in: 5.0,
+        target_count: 1, effect_kind: "damage".into(), effect_hits: 3, needs_los: true, ..Default::default() };
+    let origins = cast_origins(&units, &st, 0, seams);
+    assert_eq!(best_spell_target(&units, &st, 0, 0, &bolt, &[true; 4], &origins, (seams, None)), Some((2, 1)));
+    units[0].spells = vec![bolt];
+    assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), 1);
 }
