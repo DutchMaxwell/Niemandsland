@@ -65,6 +65,21 @@ fn the_nearest_base_of_the_whole_block_counts() {
     }
 }
 
+/// A base that fell is no longer on the table: the one that reached the edge dies, and the marker is 25 mm farther in.
+#[test]
+fn a_fallen_model_no_longer_carries_the_marker() {
+    let two = { let mut st = alone(2, 2, 0.0); st.positions[0] = vec![[0.0; 3], [-0.025, 0.0, 0.0]]; st };
+    let hero = { let mut st = led(); (st.positions[0][0], st.positions[3][0]) = ([0.025, 0.0, 0.0], [0.0; 3]); st };
+    for (what, st, k, reach) in [("the first of two models", two, 0, 12.5), ("the unit of a Hero who carries", hero, 3, 25.0 + CORNER)] {
+        let mut st = carries(&st, k, [X - reach, 0.0], NEW);
+        let verdict = |st: &State| role_winner("extract", st, 0, 72.0, 48.0);
+        assert_eq!(verdict(&st), Some("p1"), "{what} stands");
+        let wounds = st.wounds[0][0];
+        crate::sim::land_wounds(&mut st, 0, wounds);
+        assert_eq!((verdict(&st), st.markers_meta[0].carried_by), (Some("p2"), k as i64), "{what} fell");
+    }
+}
+
 /// The search weighs the same distance: for the attacker 1 less the gap to the nearest edge as a share of half the table's depth.
 #[test]
 fn the_search_weighs_the_same_distance() {
