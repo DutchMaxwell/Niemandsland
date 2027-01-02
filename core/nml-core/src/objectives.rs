@@ -161,7 +161,15 @@ fn layout(layout_seed: i64, count: &Value, zones: &[Zone], cells: &Cells, table_
                 positions.push(p);
             }
             // No legal cell left at all: fewer markers, stamped honestly.
-            None => break,
+            None => {
+                if forced_first.is_some() {
+                    log.push(format!(
+                        "{SOLO_OBJECTIVES_RULE}: player {placer} cannot place marker {} of {count_roll}: no legal spot left",
+                        positions.len() + 1
+                    ));
+                }
+                break;
+            }
         }
     }
     let placed_by = (0..positions.len() as i64)

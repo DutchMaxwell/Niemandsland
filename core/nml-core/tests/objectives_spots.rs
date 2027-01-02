@@ -368,3 +368,50 @@ fn owners_name_the_player_that_placed_each_marker() {
     assert_eq!(ambush.defender_line, format!("{MISSION_SPOTS_RULE}: player 1 (defender) places first"));
     assert_eq!(ambush.log.len(), ambush.placed_by.iter().filter(|&&p| p == 1).count());
 }
+
+
+fn neutral_band_cells(open: Option<(i64, i64)>) -> Cells {
+    let mut pairs = Vec::new();
+    for x in 0..30 {
+        for z in 11..19 {
+            if open != Some((x, z)) {
+                pairs.push(((x, z), 3));
+            }
+        }
+    }
+    Cells::from_pairs(&pairs, 30)
+}
+
+#[test]
+fn ground_refusal_keeps_its_log_line_below_270_and_at_270() {
+    let s = style("front_line");
+    let cells = neutral_band_cells(Some((26, 15)));
+    let refusal = "Objective #1 not placed (solid terrain): no legal ground left.";
+    for epoch in [SPOTS - 1, SPOTS] {
+        let mut lay = objectives::generate_solo_for(
+            31, &json!("d3+0"), &s, &cells, 72.0, 48.0, &[], None, Some(2), epoch,
+        );
+        Ground::new(&cells, &empty_board(), &s, 72.0, 48.0).adjust_layout(&mut lay, &[]);
+        assert!(lay.positions.is_empty(), "epoch {epoch}: {lay:?}");
+        assert_eq!(lay.log, vec![refusal.to_string()], "epoch {epoch}: {lay:?}");
+        if epoch < SPOTS {
+            assert_eq!(lay.defender_line, "");
+        } else {
+            assert_eq!(lay.defender_line, format!("{MISSION_SPOTS_RULE}: player 2 (defender) places first"));
+        }
+    }
+}
+
+#[test]
+fn ambush_at_270_says_when_no_legal_spot_is_left_at_all() {
+    let s = style("front_line");
+    let cells = neutral_band_cells(None);
+    let lay = layout_for(31, "ambush", &s, &cells, 72.0, 48.0, [1, 2], Some(2), &[], SPOTS).unwrap();
+    assert!(lay.positions.is_empty(), "{lay:?}");
+    assert_eq!(lay.log.len(), 1, "{lay:?}");
+    assert!(lay.log[0].contains("no legal spot left"), "{:?}", lay.log);
+    let below = objectives::generate_solo_for(
+        31, &json!("d3+0"), &s, &cells, 72.0, 48.0, &[], None, Some(2), SPOTS - 1,
+    );
+    assert!(below.log.is_empty(), "below 270 the line stays away: {:?}", below.log);
+}

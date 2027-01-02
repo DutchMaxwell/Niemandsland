@@ -127,6 +127,7 @@ impl Ground {
         let mut notes: Vec<_> = layout.placed_by.iter().map(|slot| {
             if ai_slots.contains(slot) { rolls.next().unwrap_or_default() } else { String::new() }
         }).collect();
+        notes.extend(rolls);
         let points: Vec<_> = layout.positions.iter().map(|&(x, z)| (x as f64, z as f64)).collect();
         layout.positions = self.adjust(&points, "alternate", &[], false, |i, line| {
             if !notes[i].is_empty() {
@@ -135,7 +136,7 @@ impl Ground {
             notes[i].push_str(&line);
         })
             .into_iter().map(|(x, z)| (x as i64, z as i64)).collect();
-        layout.log = notes.into_iter().take(layout.positions.len()).filter(|s| !s.is_empty()).collect();
+        layout.log = notes.into_iter().take(layout.positions.len() + 1).filter(|s| !s.is_empty()).collect();
         layout.placed_by.truncate(layout.positions.len());
     }
 }
