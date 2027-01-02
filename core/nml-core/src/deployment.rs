@@ -1517,13 +1517,12 @@ fn judged_at(spec: &UnitSpec, models: &[(f64, f64)], rules_epoch: u32) -> Vec<Ju
         .collect()
 }
 
-/// A move after the deployment sets a block down only where the finish would let it stand: every base of it, its joined
-/// Hero's too, on the table, off walls and forbidden ground and on no base of `others` (`impossible_rest_on`), and wholly
+/// A move after the deployment sets a unit down only where the finish would let it stand: every base of it (`models`, its
+/// joined Hero's too) on the table, off walls and forbidden ground and on no base of `others` (`impossible_rest_on`), and wholly
 /// on its `ground` rectangle and wholly in the drawn `zones` (`base_in_zones`; neither for a move that may leave them).
 #[allow(clippy::too_many_arguments)]
-fn block_may_stand(spec: &UnitSpec, spot: (f64, f64), others: &[JudgedBase], board: &Terrain, ground: Option<Rect>, zones: &[Zone], rules_epoch: u32) -> bool {
-    let cells = &spec.block.as_ref().expect("a block").models;
-    let mut all = judged_at(spec, &place_deployed_models(spot, cells.len(), cells, rules_epoch), rules_epoch);
+fn unit_may_stand(spec: &UnitSpec, models: &[(f64, f64)], others: &[JudgedBase], board: &Terrain, ground: Option<Rect>, zones: &[Zone], rules_epoch: u32) -> bool {
+    let mut all = judged_at(spec, models, rules_epoch);
     let n = all.len();
     all.extend_from_slice(others);
     let ids: Vec<i64> = (0..all.len()).map(|i| if i < n { 0 } else { -1 }).collect();
@@ -2660,13 +2659,15 @@ fn deploy_place_next(
     let scout_gap_m = if s.scout && rule_on(rules_epoch, EPOCH_73_V36) { SCOUT_GAP_IN * 0.0254 } else { 0.0 };
     let scout_gate = (scout_gap_m > 0.0).then_some(Gates { min_from_enemy_m: scout_gap_m, ..Default::default() });
     let occ_len = q.occupied.len();
-    // a block's Vanguard move asks the judge; the opposing Vanguard units are on no other list of it, an inch off each
+    // a late move asks the judge; the opposing Vanguard units are on no other list of it, an inch off each
     let opposing: Vec<JudgedBase> = q.vanguard_bases.iter().map(|b| {
         let he = b.radius + BLOCK_KEEP_OFF_M;
         JudgedBase { pos: b.pos, radius: 0.0, oval: false, semi_x: he, semi_z: he, yaw: 0.0, square: true }
     }).collect();
-    let stands = |p: (f64, f64)| block_may_stand(s, p, &opposing, board, None, &[], rules_epoch);
-    let late = s.block.is_some().then_some(&stands as &dyn Fn((f64, f64)) -> bool);
+    let (n, layout) = (s.model_count.max(0) as usize, s.block.as_ref().map_or(s_footprint, |b| &b.models));
+    let stands = |p: (f64, f64)| unit_may_stand(s, &place_deployed_models(p, n, layout, rules_epoch), &opposing, board, None, &[], rules_epoch);
+    let judged = s.block.is_some() || rule_on(rules_epoch, crate::acts::PENDING_EPOCH_LOOSE_VANGUARD_JUDGE);
+    let late = judged.then_some(&stands as &dyn Fn((f64, f64)) -> bool);
     let mut o = deploy_place_id_placed(
         &unit_zone, &sec, fwd, objectives, &mut q.occupied, board, walls,
         radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
@@ -2695,7 +2696,7 @@ fn deploy_place_next(
         scout: s.scout,
         spot: o.spot,
         vanguard_pushed: o.pushed,
-        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, s.block.as_ref().map_or(s_footprint, |b| &b.models), rules_epoch),
+        models: place_deployed_models(o.spot, n, layout, rules_epoch),
     });
     if rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) {
         if let Some(p) = q.out.placements.last() {
@@ -2714,7 +2715,9 @@ fn deploy_place_next(
     // event per Vanguard push, `chosen` the ACTUAL distance — the table's
     // `spot.distance_to(v_spot) / INCHES_TO_METERS`, the f32 v2_dist law.
     if o.stayed {
-        q.out.events.push(stays_event(&s.key, VANGUARD_FREE_RULE_TEXT, o.spot));
+        let mut stays = stays_event(&s.key, VANGUARD_FREE_RULE_TEXT, o.spot);
+        if s.block.is_none() { stays.why = "no spot worth the move is one the unit may stand on".into(); }
+        q.out.events.push(stays);
     }
     if o.pushed {
         // The epoch-aware log law: from `EPOCH_16_FREE_PLACEMENT` the event is
@@ -3720,7 +3723,7 @@ fn redeploy_scan(
     // `v2_dist` in `nd`: f32 distance at the Vector2 boundary followed by the AI's 3" gain gate.
     let nd = |p: (f64, f64)| objectives.iter().map(|o| v2_dist(p, *o)).fold(f64::INFINITY, f64::min);
     let gain = |p: (f64, f64)| (nd(cur) - nd(p)) / 0.0254;
-    let spot = if s.block.is_some() {
+    let spot = if let Some(b) = &s.block {
         let mut spots = Vec::new();
         each_spot(&zone_of, &occ_view, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, &mut |p| {
             if gain(p) >= REDEPLOY_MIN_GAIN_IN {
@@ -3729,7 +3732,10 @@ fn redeploy_scan(
         });
         let mut gainful = false;   // a spot worth the move exists, free or not: then staying is worth a line
         each_spot(&zone_of, &[], radius, &|_| false, DEPLOY_SPOT_STEP_M, footprint, base_r, &mut |p| gainful |= gain(p) >= REDEPLOY_MIN_GAIN_IN);
-        let found = first_standing(spots, &|p| block_may_stand(s, p, others, board, s.zone, &s.shapes, rules_epoch));
+        let found = first_standing(spots, &|p| {
+            let models = place_deployed_models(p, b.models.len(), &b.models, rules_epoch);
+            unit_may_stand(s, &models, others, board, s.zone, &s.shapes, rules_epoch)
+        });
         *stayed = gainful && found.is_none();
         found?
     } else {

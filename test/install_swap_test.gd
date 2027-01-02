@@ -197,6 +197,21 @@ func test_an_old_file_that_cannot_go_back_waits_for_the_next_start() -> void:
 	assert_dict(_tree(_home)).is_equal(before)
 
 
+# A start could not finish it: to start once more would change nothing, so the player reads which folder it is.
+func test_a_try_that_a_start_could_not_finish_is_named() -> void:
+	var release := _game(false)
+	var swap := _swap()
+	swap.fail_rename = [2, 3, 4]
+	assert_bool(swap.lay_beside("1.0", release)).is_true()
+	assert_bool(swap.swap()).is_false()
+	var at_start := _swap()
+	at_start.fail_rename = [1]
+	assert_bool(at_start.look("1.0")).is_false()
+	var again := _swap()
+	assert_bool(again.lay_beside("1.0", release)).is_false()
+	assert_str(again.why).contains("niemandsland-update-" + UpdateRecord.new(_record.home).id).not_contains("once more")
+
+
 # The system refuses the way back as well: then the new file keeps the name, and the next start finds a whole game under every name.
 func test_a_refused_way_back_leaves_no_name_empty(app: bool, renames: int, test_parameters := [[false, 7], [true, 2]]) -> void:
 	for number in range(1, renames + 1):
