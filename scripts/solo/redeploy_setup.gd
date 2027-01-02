@@ -313,7 +313,10 @@ func coop_pick(main: Node, objs: Array) -> bool:
 			om.finish_lowering(n)
 		if prev_ps.values().any(om.piece_in_motion):
 			return false
-		_coop_back(main)
+		if not _coop_back(main):
+			var held := main.opr_army_manager.game_units.get(prev_uid) as GameUnit
+			main._solo_show_toast("%s: %s cannot go back, its old place is taken. Press Ready or Pass." % [CARD, held.get_name()])
+			return false
 	var start := {}
 	for k: String in ps:
 		var n: Node3D = ps[k]
@@ -381,19 +384,37 @@ func coop_drop(main: Node) -> void:
 	_coop.clear()
 
 
-## The unit in hand goes back to where it stood, on every table.
-func _coop_back(main: Node) -> void:
+## The unit in hand goes back to where it stood, on every table. False = that place is taken now, and nothing moves.
+func _coop_back(main: Node) -> bool:
 	if not _coop_sound(main):
-		return
+		return true
 	var gu := main.opr_army_manager.game_units.get(str(_coop.get("unit", ""))) as GameUnit
 	var ps := _coop_pieces(gu)
 	var stood := {}
 	for k: String in ps:
 		var r: Array = _coop["start"][k]
 		stood[ps[k]] = [Vector3(r[0], r[1], r[2]), float(r[3])]
+	if _coop_place_taken(main, gu, stood):
+		return false
 	main.object_manager.put_back(stood, true, true)
 	var from: Array = _coop.get("from", [])
 	main._sync_unit_property(gu, main._vanguard.FROM, null if from.is_empty() else from.duplicate(true))
+	return true
+
+
+## The judge of a drop (`DeployRest`), asked while the unit stands on its old place for a moment.
+func _coop_place_taken(main: Node, gu: GameUnit, stood: Dictionary) -> bool:
+	var now := {}
+	for n: Node3D in stood:
+		now[n] = [n.global_position, n.rotation.y]
+		n.global_position = stood[n][0]
+		n.rotation.y = stood[n][1]
+	var models := gu.get_alive_models_with_attached()
+	var bad := DeployRest.breaks(main, models)
+	for n: Node3D in now:
+		n.global_position = now[n][0]
+		n.rotation.y = now[n][1]
+	return models.any(bad.has)
 
 
 ## True = the stored start fits every piece of the unit in hand; else the hand is empty and nothing is put back.
@@ -401,12 +422,17 @@ func _coop_sound(main: Node) -> bool:
 	if _coop.is_empty():
 		return false
 	var uid := str(_coop.get("unit", ""))
-	var ps := _coop_pieces(main.opr_army_manager.game_units.get(uid) as GameUnit)
+	var gu := main.opr_army_manager.game_units.get(uid) as GameUnit
+	var ps := _coop_pieces(gu)
+	var from: Variant = _coop.get("from", [])
 	var st: Variant = _coop.get("start")
 	var ok: bool = not uid.is_empty() and st is Dictionary and not ps.is_empty() and (st as Dictionary).size() == ps.size() \
 		and ps.keys().all(func(k: String) -> bool:
 			var r: Variant = (st as Dictionary).get(k)
-			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int))
+			return r is Array and (r as Array).size() == 4 and (r as Array).all(func(v: Variant) -> bool: return v is float or v is int)) \
+		and int(gu.unit_properties.get("player_id", 0)) == int(_coop.get("seat", 0)) \
+		and from is Array and (from as Array).all(func(p: Variant) -> bool:   # the spots as the Vanguard setter writes them
+			return p is Array and (p as Array).size() == 2 and (p as Array).all(func(v: Variant) -> bool: return v is float or v is int))
 	if not ok:
 		_coop["unit"] = ""
 		_coop["start"] = {}

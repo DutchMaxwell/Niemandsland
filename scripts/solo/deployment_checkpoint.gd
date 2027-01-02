@@ -176,7 +176,7 @@ func _sound(entry: Dictionary) -> bool:
 			and int(guide["phase_i"]) < phases.size() and phases.all(_phase_row)):
 		return false
 	var rc: Variant = entry.get("redeploy_coop", {})
-	if not (rc is Dictionary and ((rc as Dictionary).is_empty() or (rc.get("seat") is float and rc.get("ask") is float \
+	if not (rc is Dictionary and ((rc as Dictionary).is_empty() or (rc.get("seat") is float and rc["seat"] > 0 and rc.get("ask") is float \
 			and rc.get("last") is float and rc.get("unit") is String and rc.get("start") is Dictionary \
 			and rc.get("passed") is Array and (rc["passed"] as Array).all(func(p: Variant) -> bool: return p is float)))) \
 			or (rc as Dictionary).is_empty() == (str(guide.get("phase", "")) == "redeploy"):   # the phase and its question go together

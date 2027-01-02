@@ -675,10 +675,59 @@ func test_a_saved_phase_and_its_question_go_together(timeout := 120000) -> void:
 	without.erase("redeploy_coop")
 	var placing: Dictionary = saved.duplicate(true)
 	placing["deploy_fsm"]["phase"] = "main"
-	for broken: Dictionary in [without, placing]:
+	var nobody: Dictionary = saved.duplicate(true)
+	nobody["redeploy_coop"]["seat"] = 0
+	for broken: Dictionary in [without, placing, nobody]:
 		Setup.restore_checkpoint(hmain, broken)
 		await E2EBoot.settle(get_tree(), 4)
 		assert_bool(Setup.checkpoint_lost(hmain)).override_failure_message(str(broken.get("redeploy_coop"))).is_true()
 		Setup.restore_checkpoint(hmain, saved)
 		await E2EBoot.settle(get_tree(), 4)
 		assert_bool(Setup.checkpoint_lost(hmain)).override_failure_message("fixture: the sound file loads").is_false()
+
+
+func test_a_unit_whose_old_place_is_taken_stays_and_no_other_is_chosen(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45))
+	await _open_question(room)
+	var at := _node(a).global_position
+	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.15))
+	var dropped := _node(a).global_position
+	assert_float(dropped.distance_to(at)).override_failure_message("fixture: the unit moved").is_greater(0.2)
+	var land: Node3D = hmain.terrain_overlay   # a wall moved onto the old place
+	land.grid_cells[land.world_to_cell(at)] = land.TerrainType.CONTAINER
+	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+	var second := _node(b).global_position
+	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
+	assert_vector(_node(a).global_position).override_failure_message("it stays where it was put down").is_equal_approx(dropped, Vector3(0.002, 0.002, 0.002))
+	assert_vector(_node(b).global_position).override_failure_message("no other unit is chosen").is_equal_approx(second, Vector3(0.002, 0.002, 0.002))
+	assert_str(_hand(hmain)).is_equal("u_a")
+	assert_str(Setup.last_toast(hmain)).contains("HostAlpha cannot go back, its old place is taken. Press Ready or Pass.")
+
+	hmain.network_manager.connected = false
+	hmain.network_manager.table_number.leave_room()
+	Setup.restore_checkpoint(hmain, saved)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_dict(Setup.coop_redeploy_state(hmain)).is_empty()
+	assert_vector(_node(a).global_position).override_failure_message("loaded alone, it stays too").is_equal_approx(dropped, Vector3(0.02, 0.05, 0.02))
+
+
+func test_a_damaged_origin_or_a_foreign_unit_leaves_the_hand_empty(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	var p := _mirror_unit(room, 2, "u_p", "PartnerGuard", Vector3(0.45, 0.0, -0.45))
+	await _open_question(room)
+	var sound := _question(a["h"])
+	sound["from"] = [[-0.45, -0.45]]
+	Setup.restore_question(hmain, sound)
+	assert_str(_hand(hmain)).override_failure_message("fixture: a sound hand is kept").is_equal("u_a")
+	for damaged: Variant in [[[]], 3, [[1.0, "x"]]]:
+		var q := _question(a["h"])
+		q["from"] = damaged
+		Setup.restore_question(hmain, q)
+		assert_str(_hand(hmain)).override_failure_message("origin %s" % str(damaged)).is_empty()
+	Setup.restore_question(hmain, _question(p["h"]))
+	assert_str(_hand(hmain)).override_failure_message("the partner's unit is not in player 1's hand").is_empty()
