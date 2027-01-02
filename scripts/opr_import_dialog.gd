@@ -598,7 +598,7 @@ func _on_import() -> void:
 
 	var player_id = player_option.get_selected_id()
 	if army_manager != null and ArmyReplaceConfirm.occupied(army_manager.armies, player_id) \
-			and not await ArmyReplaceConfirm.ask(army_manager.armies, player_id):
+			and not await ArmyReplaceConfirm.ask(army_manager.armies, player_id, self):
 		return   # Keep: the window stays open with its list, another seat can be picked
 	# A Replace prompt authorizes only the preview and seat that opened it.
 	_link_changed(share_link_input.text)
