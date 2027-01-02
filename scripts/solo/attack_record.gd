@@ -13,6 +13,7 @@ static var _writing: GameUnit = null      # this guest's own attack
 static var _number := 0                   # counts this guest's own attacks
 static var _kept: Dictionary = {}         # the host: seat -> record
 static var at_host := 0                   # a guest: its attack that the lost connection cut and the host still closes, 0 = none
+static var _unread: Dictionary = {}       # the host: token of a player who was away -> their unit whose attack this table went on with
 
 
 ## This table is gone, or this player leaves the room: nothing of it is told or answered at the next one.
@@ -20,6 +21,7 @@ static func forget() -> void:
 	_writing = null
 	at_host = 0
 	_kept.clear()
+	_unread.clear()
 
 
 ## The number that the next attack writes under. Its caller closes that one (`end`) and never a newer one.
@@ -175,6 +177,10 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 	for key: Variant in a["hit"]:
 		landed[key] = _model(main, a["hit"][key])
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: its attack goes on from where the connection was lost." % gu.get_name())
+	var who: Variant = main.network_manager.token_to_slot.find_key(seat)
+	var peer: int = main._solo_peer_for_slot(seat)
+	if who != null and (peer == 0 or main.network_manager.table_number.builds(peer)):   # no table of theirs stands to read it
+		_unread[who] = gu.get_name()
 	CoreActivation.set_attacker(gu, bool(a["charge"]))
 	var r: Dictionary = await CoreActivation.drive(main, h, gu, a["tape"], false, Callable(), false, Callable(), {}, Callable(), {
 		"seat": seat, "landed": landed, "printed": a["printed"], "fallen": a["fallen"], "attacked": true, "probes": a["probes"],
@@ -188,6 +194,15 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 		CoreActivation._note_resolved(main, gu, r)
 	else:
 		push_warning("AttackRecord.finish: %s stopped at %s: %s" % [gu.get_name(), r["step"], r.get("reason", "")])
+
+
+## The player of `seat` is back and their table stands. The line above went out before that, and a full table brings no log.
+static func tell_back(main, seat: int) -> void:
+	var who: Variant = main.network_manager.token_to_slot.find_key(seat)
+	if _unread.has(who):
+		main._log_rule_event(BattleLog.Category.COMBAT,
+			"%s: its player was away, so the host's table went on with its attack. Those rolls count." % _unread[who])
+		_unread.erase(who)
 
 
 ## The seat to ask through `ask` when `what`, a kind of dice or the id of a choice, is up to the attacker in an attack that goes

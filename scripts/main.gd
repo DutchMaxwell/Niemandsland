@@ -19722,6 +19722,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 			var seat := int(network_manager.peer_to_slot.get(_from_peer, 0))
 			if seat > 0:
+				CoreActivation.AttackRecord.tell_back(self, seat)
 				CoreActivation.settle_cut(self, seat, false, str(payload.get("choosing", "")))
 				network_manager.seat_is_settled(seat)
 				if _aura_my_seat() > 0 and seat == 3 - _aura_my_seat() and has_node("AuraPickPanel"):

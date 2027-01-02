@@ -2566,6 +2566,54 @@ func _host_with_a_record() -> void:
 	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).override_failure_message("fixture: the host has no record").is_true()
 
 
+## Who was away while this table went on with their attack reads it once, when their table stands again. RED: never, for the line of that
+## moment went out while nobody was there. It is not for another person on that seat, nor for another table.
+func test_a_player_who_was_away_reads_who_rolled(way: String, said: int, test_parameters := [["away", 1], ["lost again before it stood", 1],
+		["on another seat", 1], ["still builds", 1], ["there", 0], ["its end", 0], ["only walked", 0], ["somebody else", 0], ["another table", 0]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	if way == "only walked":
+		await _walk(-5.0)
+	else:
+		await _shoot("" if way == "its end" else "defense")
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	await _rejoin()
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	_t.net.token_to_slot = {"one": 1, "two": 2}
+	_t.net.peer_to_slot = {1: 1, 2: 2} if way in ["there", "still builds"] else {2: 2}
+	await _answered(func() -> void:
+		if way == "still builds":   # the link stands again, and the minute for the table runs out
+			ArmyImportFlow.send_state(_t.main, 1)
+			await ArmyImportFlow.time_passes(get_tree(), 70.0)
+		else:
+			await CoreActivation.settle_cut(_t.main, 1, way != "there"))
+	assert_int(_said("its attack goes on from where the connection was lost")).override_failure_message("fixture:\n" + _log()).is_equal(
+		0 if way in ["its end", "only walked"] else 1)
+	if way == "another table":
+		CoreActivation.reset_all(_t.main)
+	elif way == "somebody else":
+		_t.net.token_to_slot = {"three": 1, "two": 2}
+	elif way == "on another seat":
+		_t.net.token_to_slot = {"one": 3, "two": 2}
+	var seat := 3 if way == "on another seat" else 1
+	if way == "lost again before it stood":
+		_t.net.peer_to_slot = {1: 1, 2: 2}
+		ArmyImportFlow.send_state(_t.main, 1)
+		_t.net.peer_to_slot = {2: 2}
+		assert_int(_said("went on with its attack")).override_failure_message("said while nobody was there").is_equal(0)
+	for back: String in ["", "and once more"]:
+		_t.net.peer_to_slot = {1: seat, 2: 2}
+		ArmyImportFlow.send_state(_t.main, 1)
+		ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+		await _t.runner.simulate_frames(3)
+		assert_int(_said("went on with its attack")).override_failure_message("%s\n%s" % [back, _log()]).is_equal(said)
+		assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_log_event" \
+			and str(f.p.a[1]).contains("went on with its attack")).size()).override_failure_message("not sent to the player").is_equal(said)
+
+
 ## The End was faster than the last word of the attack: the host does not say that an attack is open, and a guest who waits is let go, once.
 func test_a_guest_without_an_open_start_is_let_go() -> void:
 	await _host_with_a_record()
