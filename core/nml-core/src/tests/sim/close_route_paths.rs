@@ -3,7 +3,8 @@
 //! wall is never legal.
 
 mod route_checks {
-    use crate::mv::close_route::{split_count, spread_ok, Disc, Ground, Seg, Toll};
+    use crate::mv::close_route::{dist, pseg, split_count, spread_ok, v2, Disc, Ground, Seg, Toll, OVERLAP_TOL_IN, WALL_CLEAR_IN};
+    use crate::mv::geom2::seg_seg_distance;
     use crate::terrain::{CellParams, PlainTerrain, Terrain};
     use crate::IN2M;
 
@@ -68,6 +69,59 @@ mod route_checks {
         let row: Vec<Disc> = (0..3).map(|k| Disc { c: [0.0, k as f64 * 1.3 - 1.3], r: 0.63 }).collect();
         let len = walker(&t).route_len(&mut [None, None], [-2.0, 0.0], [1.27, 0.0], 0.63, 12.0, &row, &[], HALF).expect("round the row");
         assert!(len > 3.27 + 1.0 && len < 9.0, "{len:.2}");
+    }
+
+    /// The eight ways to turn and mirror the table: each side of each axis is asked.
+    fn turned() -> impl Iterator<Item = impl Fn([f64; 2]) -> [f64; 2]> {
+        (0..8).map(|k| move |p: [f64; 2]| {
+            let q = if k & 4 == 0 { p } else { [p[1], p[0]] };
+            [if k & 1 == 0 { q[0] } else { -q[0] }, if k & 2 == 0 { q[1] } else { -q[1] }]
+        })
+    }
+
+    /// Far walls and bases are left out before anything is measured. One that is only just in the way is not: half a thousandth of an
+    /// inch too near beside the leg, behind its end and beside a spot, on every side.
+    #[test]
+    fn what_is_only_just_in_the_way_is_still_measured() {
+        let t = board(&[]);
+        let (g, r, hair) = (walker(&t), 0.5, 0.0005);
+        for (n, at) in turned().enumerate() {
+            let (a, b) = (at([1.0, 2.0]), at([7.0, 2.0]));
+            let wall = |short: f64, off: [f64; 2]| { let d = r + WALL_CLEAR_IN - short; [at([7.0 + off[0] * d, 2.0 + off[1] * d]), at([7.0 + off[0] * d + off[1].abs(), 2.0 + off[1] * d + off[0].abs()])] };
+            let disc = |short: f64, off: [f64; 2]| { let d = r + 1.0 - OVERLAP_TOL_IN - short; Disc { c: at([7.0 + off[0] * d, 2.0 + off[1] * d]), r: 1.0 } };
+            for off in [[1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                for (short, clear) in [(hair, false), (-hair, true)] {
+                    let (w, o) = ([wall(short, off)], [disc(short, off)]);
+                    assert_eq!(g.leg_clear(a, b, 0.0, r, &[], &w), clear, "a wall, side {n}, {off:?}, {short}");
+                    assert_eq!(g.leg_clear(a, b, 0.0, r, &o, &[]), clear, "a base, side {n}, {off:?}, {short}");
+                    assert_eq!(g.spot_legal(b, r, &[], &w, &[], HALF), clear, "a spot at a wall, side {n}, {off:?}, {short}");
+                    assert_eq!(g.spot_legal(b, r, &o, &[], &[], HALF), clear, "a spot at a base, side {n}, {off:?}, {short}");
+                }
+            }
+        }
+    }
+
+    /// A leg and a spot get the answer that measuring every wall and every base gives.
+    #[test]
+    fn leaving_out_what_is_far_changes_no_answer() {
+        let t = board(&[]);
+        let g = walker(&t);
+        let mut seed = 7u64;
+        let mut roll = |lo: f64, hi: f64| { seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); lo + (hi - lo) * ((seed >> 33) as f64 / (1u64 << 31) as f64) };
+        let mut seen = [0usize; 4];
+        for _ in 0..20_000 {
+            let (r, a) = (roll(0.3, 2.0), [roll(-6.0, 6.0), roll(-6.0, 6.0)]);
+            let (b, w0) = ([a[0] + roll(-6.0, 6.0), a[1] + roll(-6.0, 6.0)], [roll(-6.0, 6.0), roll(-6.0, 6.0)]);
+            let w: Seg = [w0, [w0[0] + roll(-5.0, 5.0), w0[1] + roll(-5.0, 5.0)]];
+            let o = Disc { c: [roll(-6.0, 6.0), roll(-6.0, 6.0)], r: roll(0.3, 2.5) };
+            let wall = seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN;
+            let base = dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN;
+            assert_eq!([g.leg_clear(a, b, 0.0, r, &[], &[w]), g.leg_clear(a, b, 0.0, r, &[o], &[])], [!wall, !base], "{a:?} {b:?} {r} {w:?} {o:?}");
+            let (at_wall, on_base) = (pseg(a, w[0], w[1]) < r + WALL_CLEAR_IN, dist(a, o.c) - o.r - r < -OVERLAP_TOL_IN);
+            assert_eq!([g.spot_legal(a, r, &[], &[w], &[], HALF), g.spot_legal(a, r, &[o], &[], &[], HALF)], [!at_wall, !on_base], "{a:?} {r} {w:?} {o:?}");
+            for (n, hit) in seen.iter_mut().zip([wall, base, at_wall, on_base]) { *n += usize::from(hit); }
+        }
+        assert!(seen.iter().all(|n| (1_000..19_000).contains(n)), "both answers of every check were asked: {seen:?}");
     }
 
     /// A spot on a base, on a wall or off the table is never legal; a spot in base contact is.
