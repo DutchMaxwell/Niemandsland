@@ -326,6 +326,45 @@ fn bounded_queries_match_the_edge_by_edge_minimum() {
 }
 
 #[test]
+fn tiny_turns_preserve_the_inclusive_gap_in_both_directions() {
+    let (mut st, _, _) = table(BASES);
+    stand(&mut st, 0, 0.0, 0.0, 25.0);
+    let check = |st: &State, limit: f64, yaw: f64| {
+        let expected = crate::regiment::gap_in(st, 0, 2).unwrap();
+        assert!((expected - limit).abs() < 1e-12);
+        for (u, v) in [(0, 2), (2, 0)] {
+            let pair = RangePair::new(st, u, v, BASES).unwrap();
+            let gap = pair.gap_in(|_, _| true);
+            assert!((gap - expected).abs() <= 1e-9 && pair.within(limit),
+                "{u} to {v}, {:?}, yaw {yaw:e}: {gap} vs {expected}", st.positions[2][0]);
+        }
+    };
+    stand(&mut st, 2, 0.004, 1.01e-14, 25.0);
+    st.positions[2][0][2] = 24.0 * IN2M + 0.025;
+    check(&st, 24.0, 1.01e-14);
+
+    for quarter in 0..4 {
+        for power in -17..=-3 {
+            for sign in [-1.0, 1.0] {
+                let yaw = quarter as f64 * FRAC_PI_2 + sign * 10_f64.powi(power);
+                stand(&mut st, 2, 0.0, yaw, 25.0);
+                for limit in [12.0, 18.0, 24.0] {
+                    for x in [0.0, 0.0001, -0.004, 0.004, HALF, 0.02499, 0.025, 0.02501, -0.04] {
+                        st.positions[2][0] = [x, 0.0, limit * IN2M + 0.025];
+                        // Set the gap with the independent corner test, even beyond the corner.
+                        for _ in 0..6 {
+                            let old = crate::regiment::gap_in(&st, 0, 2).unwrap();
+                            st.positions[2][0][2] += (limit - old) * IN2M;
+                        }
+                        check(&st, limit, yaw);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn negative_range_does_not_include_contact() {
     let (mut st, _, _) = table(BASES);
     for u in [0, 2] { stand(&mut st, u, 0.0, 0.0, 25.0); }

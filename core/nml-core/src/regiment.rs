@@ -638,20 +638,22 @@ impl<'a> RangePair<'a> {
         let (ca, sa) = (a.abs(), b.abs());
         let length = |x: f64, z: f64| (x.max(0.0).powi(2) + z.max(0.0).powi(2)).sqrt();
         let (ex, ez) = (x.abs() - w - ca*p - sa*q, z.abs() - h - sa*p - ca*q);
-        // At a quarter turn the two support faces coincide. Rounding the sine or
-        // cosine away from zero must not pick just one endpoint of that face.
-        if ca.min(sa) < 1e-14 || self.1.outer == 0.0 { return length(ex, ez); }
+        // Exactly parallel faces combine into one segment.
+        if ca.min(sa) == 0.0 || self.1.outer == 0.0 { return length(ex, ez); }
         let (r, t) = (dx*u - dz*v, dx*v + dz*u);
         if self.0.outer == 0.0 { return length(r.abs() - p, t.abs() - q); }
         let (er, et) = (r.abs() - p - ca*w - sa*h, t.abs() - q - sa*w - ca*h);
         let far = ex.max(ez).max(er).max(et);
         if far <= 0.0 { return 0.0; }
-        // Transverse offset of the other rectangle's supporting corner on the chosen face.
+        // Almost parallel normals can tie after rounding even when their segments
+        // end millimetres apart. Clamp to every tied face and keep the least overhang.
+        let cutoff = far - 16.0 * f64::EPSILON * (1.0 + far);
         let sign = (a*b).signum();
-        let side = if far == ex { (z - x.signum()*sign*(ca*q - sa*p)).abs() - h }
-            else if far == ez { (x - z.signum()*sign*(sa*q - ca*p)).abs() - w }
-            else if far == er { (t + r.signum()*sign*(ca*h - sa*w)).abs() - q }
-            else { (r + t.signum()*sign*(sa*h - ca*w)).abs() - p };
+        let mut side = f64::INFINITY;
+        if ex >= cutoff { side = side.min((z - x.signum()*sign*(ca*q - sa*p)).abs() - h); }
+        if ez >= cutoff { side = side.min((x - z.signum()*sign*(sa*q - ca*p)).abs() - w); }
+        if er >= cutoff { side = side.min((t + r.signum()*sign*(ca*h - sa*w)).abs() - q); }
+        if et >= cutoff { side = side.min((r + t.signum()*sign*(sa*h - ca*w)).abs() - p); }
         length(far, side)
     }
 
