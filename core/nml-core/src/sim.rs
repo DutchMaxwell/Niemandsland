@@ -6160,6 +6160,10 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 /// Lead ruling R1: an enemy is a valid SHOT target of `from` when it is in line of sight and within `range_in` (the longest
 /// firing weapon's range) of `from`'s nearest model, and for a Regiments block in a model's front arc (Who Can Shoot).
 pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
+    if base_ranges(state, from, e, rules_epoch) {
+        let arc = crate::regiment::shooting_arc(state, from, rules_epoch);
+        return state.sees_idx(from, e) && sight::block_reach(state, from, e, range_in, rules_epoch, arc, None, true).0 > 0;
+    }
     state.sees_idx(from, e)
         && crate::regiment::front_arc_open(state, from, e, rules_epoch)
         && unit_gap_in(state, from, e, rules_epoch) <= range_in
@@ -6174,6 +6178,13 @@ pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], board: 
 pub(crate) fn valid_shot_target_on(
     state: &State, board: Option<&Terrain>, from: usize, e: usize, range_in: f64, seams: Seams,
 ) -> bool {
+    if let Some(t) = board.filter(|t| t.is_valid() && base_ranges(state, from, e, seams.rules_epoch)) {
+        let epoch = seams.rules_epoch;
+        let zones = board_zones(t, seams.shelf_sight, epoch);
+        let blockers = sight::blockers_of(state, from, e, epoch);
+        let arc = crate::regiment::shooting_arc(state, from, epoch);
+        return sight::block_reach(state, from, e, range_in, epoch, arc, Some((&zones, &blockers)), true).0 > 0;
+    }
     valid_shot_target(state, from, e, range_in, seams.rules_epoch)
         && board.filter(|t| t.is_valid()).is_none_or(|t| {
             sight::unit_sees(state, &board_zones(t, seams.shelf_sight, seams.rules_epoch), from, e, seams.rules_epoch)
@@ -7334,6 +7345,10 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     let mut best = f64::INFINITY;
     for a in side(si) {
         for b in side(ti) {
+            if let Some(pair) = RangePair::new(state, a, b, seams.rules_epoch) {
+                if state.alive[a] > 0 && state.alive[b] > 0 { best = best.min(pair.gap_in(|_, _| true)); }
+                continue;
+            }
             let g = geom::edge_gap_by_model_in(
                 &state.positions[a],
                 &state.radii[a],
@@ -7363,6 +7378,15 @@ fn shapes(state: &State, u: usize) -> impl Fn(usize) -> geom::BaseShape + '_ {
 /// measure, and (Inventory T05) the charge-distance measure of the by-speed reply. Empty side = INFINITY like
 /// `geom::dist_in`.
 pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> f64 {
+    range_gap_at(state, a_pos, si, ti, state.command_epoch)
+}
+
+use crate::regiment::{base_ranges, RangePair};
+
+fn range_gap_at(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize, epoch: u32) -> f64 {
+    if let Some(pair) = RangePair::at(state, si, a_pos, None, ti, epoch) {
+        return pair.gap_in(|_, _| true);
+    }
     geom::edge_gap_by_model_in(
         a_pos, &state.radii[si], shapes(state, si),
         &state.positions[ti], &state.radii[ti], shapes(state, ti),
@@ -7382,7 +7406,7 @@ pub(crate) fn mover_gap_in(state: &State, m: crate::mv::step::Mover, to: usize) 
 /// Unit checks that used bounding circles before turned bases must replay that reading on old records.
 pub(crate) fn unit_gap_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
     if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) {
-        range_gap_in(state, &state.positions[from], from, to)
+        range_gap_at(state, &state.positions[from], from, to, rules_epoch)
     } else {
         geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[to], &state.radii[to], DEFAULT_BASE_RADIUS_M)
     }
@@ -7393,7 +7417,7 @@ pub(crate) fn unit_gap_in(state: &State, from: usize, to: usize, rules_epoch: u3
 /// bases (`range_gap_in`, inches). Older recordings keep the nearest model-centre distance (`geom::dist_in`).
 fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
-        range_gap_in(state, &state.positions[from], from, to)
+        range_gap_at(state, &state.positions[from], from, to, rules_epoch)
     } else {
         geom::dist_in(&state.positions[from], &state.positions[to])
     }
@@ -7404,7 +7428,7 @@ fn spell_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f6
 /// living bases (`range_gap_in`). Older recordings keep the unit-centre distance in f32, byte for byte.
 fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
-        return range_gap_in(state, &state.positions[from], from, to);
+        return range_gap_at(state, &state.positions[from], from, to, rules_epoch);
     }
     let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
     (geom::length(d) / IN2M as f32) as f64
@@ -7473,6 +7497,10 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
         if state.alive[a] <= 0 { continue; }
         for b in side(ti) {
             if state.alive[b] <= 0 { continue; }
+            if let Some(pair) = RangePair::new(state, a, b, seams.rules_epoch) {
+                gap = gap.min(pair.gap_in(|i, j| reach_m.is_none_or(|r| (state.positions[a][i][1] - state.positions[b][j][1]).abs() <= r)));
+                continue;
+            }
             let (sa, sb) = (shapes(state, a), shapes(state, b));
             let Some(reach) = reach_m else {
                 gap = gap.min(geom::edge_gap_by_model_in(

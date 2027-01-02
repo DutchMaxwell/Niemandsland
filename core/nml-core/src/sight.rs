@@ -841,6 +841,39 @@ fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, heigh
     out
 }
 
+/// Keep both model indices through the sight and front-arc checks. A nearer centre
+/// can have a more distant edge, so a failed range check cannot end the search.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn block_reach(
+    state: &State, member: usize, target: usize, reach_in: f64, epoch: u32,
+    arc: Option<ModelArc>, board: Option<(&[Zone], &[Blocker])>, chain: bool,
+) -> (i64, f64) {
+    let targets: Vec<_> = std::iter::once(target)
+        .chain(state.attached[target].iter().copied().filter(|_| chain))
+        .filter(|&t| state.alive[t] > 0)
+        .filter_map(|t| crate::regiment::RangePair::new(state, member, t, epoch).map(|p| (t, p)))
+        .collect();
+    let cyl = |u, p: [f64; 3]| Cyl {
+        c: [p[0], p[2]], r: unit_radius_m(state, u), y0: p[1], y1: p[1] + unit_height_m(state, u, epoch),
+    };
+    let (mut count, mut best) = (0, f64::INFINITY);
+    for (i, &sp) in state.positions[member].iter().enumerate() {
+        let mut gap = f64::INFINITY;
+        for &(t, ref pair) in &targets {
+            gap = gap.min(pair.from_in(i, gap.min(reach_in), |j| {
+                let tp = state.positions[t][j];
+                arc.is_none_or(|a| a.holds(sp, tp, unit_radius_m(state, t)))
+                    && board.is_none_or(|(zones, blockers)| has_los(&cyl(member, sp), &cyl(t, tp), state.aircraft[t], zones, blockers))
+            }));
+        }
+        if gap.is_finite() && gap <= reach_in {
+            count += 1;
+            best = best.min(gap);
+        }
+    }
+    (count, best)
+}
+
 /// `main._solo_sighted_count` :4125-4147 for ONE weapon: the member's alive
 /// models that have both range and sight to the target unit, whose models
 /// INCLUDE its attached heroes' (:4131-4135).
@@ -863,6 +896,10 @@ pub fn sighted_count(
     arc: Option<ModelArc>,
     rules_epoch: u32,
 ) -> i64 {
+    if crate::regiment::base_ranges(state, member, target, rules_epoch) {
+        let view = (!indirect).then_some((zones, blockers));
+        return block_reach(state, member, target, reach_in, rules_epoch, arc.filter(|_| !indirect), view, true).0;
+    }
     let mut targets: Vec<[f64; 3]> = Vec::new();
     for &t in std::iter::once(&target).chain(state.attached[target].iter()) {
         targets.extend(state.positions[t].iter().copied());

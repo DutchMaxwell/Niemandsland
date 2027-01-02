@@ -535,9 +535,9 @@ pub fn footprint(b: &Block) -> Obb {
 
 /// Every model base of block unit `u` at its real position, turned with the tray: distances and collisions read the real
 /// bases, so a short last row's empty slots are not part of the unit.
-fn model_bases(state: &State, u: usize, yaw: f64) -> Vec<Obb> {
+fn model_bases(state: &State, u: usize, positions: &[[f64; 3]], yaw: f64) -> Vec<Obb> {
     let (w, d) = base_m(state, u);
-    state.positions[u].iter()
+    positions.iter()
         .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() })
         .collect()
 }
@@ -549,14 +549,74 @@ pub(crate) enum Shapes {
 }
 
 pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
-    // a Hero in a block has no tray of his own: his base is turned with the block's
-    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(state.command_epoch, PENDING_EPOCH_HERO_OWN_BASE));
-    match tray(state, u).or_else(|| tray(state, host()?)) {
-        Some(t) => Shapes::Bases(model_bases(state, u, t.facing_rad)),
+    shapes_at(state, u, &state.positions[u], base_yaw(state, u, state.command_epoch))
+}
+
+fn base_yaw(state: &State, u: usize, epoch: u32) -> Option<f64> {
+    // A Hero in a block has no tray of his own. His base is turned with the block's.
+    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(epoch, PENDING_EPOCH_HERO_OWN_BASE));
+    tray(state, u).or_else(|| tray(state, host()?)).map(|t| t.facing_rad)
+}
+
+fn shapes_at(state: &State, u: usize, positions: &[[f64; 3]], yaw: Option<f64>) -> Shapes {
+    match yaw {
+        Some(y) => Shapes::Bases(model_bases(state, u, positions, y)),
         None => {
             let r = |i: usize| state.radii.get(u).and_then(|r| r.get(i).or(r.first())).copied().unwrap_or(state.profile(u).base_radius);
-            Shapes::Discs(state.positions[u].iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
+            Shapes::Discs(positions.iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
         }
+    }
+}
+
+/// Prepared once per member pair. Callers select living members and eligible models.
+pub(crate) struct RangePair(Shapes, Shapes);
+
+pub(crate) fn base_ranges(state: &State, a: usize, b: usize, epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE)
+        && (base_yaw(state, a, epoch).is_some() || base_yaw(state, b, epoch).is_some())
+}
+
+impl RangePair {
+    pub(crate) fn new(state: &State, a: usize, b: usize, epoch: u32) -> Option<Self> {
+        Self::at(state, a, &state.positions[a], None, b, epoch)
+    }
+
+    pub(crate) fn at(state: &State, a: usize, positions: &[[f64; 3]], yaw: Option<f64>, b: usize, epoch: u32) -> Option<Self> {
+        if !rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE) { return None; }
+        let (x, y) = (base_yaw(state, a, epoch), base_yaw(state, b, epoch));
+        if x.is_none() && y.is_none() { return None; }
+        Some(Self(shapes_at(state, a, positions, x.map(|angle| yaw.unwrap_or(angle))), shapes_at(state, b, &state.positions[b], y)))
+    }
+
+    fn len(s: &Shapes) -> usize {
+        match s { Shapes::Bases(v) => v.len(), Shapes::Discs(v) => v.len() }
+    }
+
+    /// Horizontal minimum. The same indices have to satisfy sight, height or a named model restriction.
+    pub(crate) fn gap_in(&self, mut eligible: impl FnMut(usize, usize) -> bool) -> f64 {
+        (0..Self::len(&self.0)).fold(f64::INFINITY, |best, i| {
+            best.min(self.from_in(i, best, |j| eligible(i, j)))
+        })
+    }
+
+    pub(crate) fn from_in(&self, i: usize, limit: f64, mut eligible: impl FnMut(usize) -> bool) -> f64 {
+        let mut best = f64::INFINITY;
+        let bound = limit * crate::IN2M + 1e-12;
+        for j in 0..Self::len(&self.1) {
+            let d = match (&self.0, &self.1) {
+                (Shapes::Bases(a), Shapes::Bases(b)) => {
+                    if circles_apart_m(&a[i], &b[j]) >= best.min(bound) + ROUNDING_M { continue; }
+                    obb_gap_m(&a[i], &b[j])
+                }
+                (Shapes::Bases(a), Shapes::Discs(b)) => obb_disc_gap_m(&a[i], b[j].0, b[j].1),
+                (Shapes::Discs(a), Shapes::Bases(b)) => obb_disc_gap_m(&b[j], a[i].0, a[i].1),
+                _ => unreachable!("a range pair has at least one block"),
+            };
+            if d <= bound && d < best && eligible(j) { best = d; }
+        }
+        // Avoid losing an inclusive printed limit to cancellation after rotating a corner.
+        let inches = best / crate::IN2M;
+        if (inches - inches.round()).abs() < 1e-12 { inches.round() } else { inches }
     }
 }
 
@@ -673,7 +733,7 @@ pub(crate) fn rects_ahead_m(rects: &[Obb], models: &Shapes) -> f64 {
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.
 pub fn inside_rect(state: &State, u: usize, zone: &Obb) -> Option<bool> {
     let b = block(state, u)?;
-    Some(model_bases(state, u, b.facing_rad).iter().all(|x| obb_inside(x, zone)))
+    Some(model_bases(state, u, &state.positions[u], b.facing_rad).iter().all(|x| obb_inside(x, zone)))
 }
 
 /// The distance (metres) from `p` to the segment `a`-`b`.
