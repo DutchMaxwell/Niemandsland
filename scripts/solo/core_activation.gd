@@ -385,8 +385,46 @@ static func strikers_centre(striker_positions: Array, enemy_positions: Array) ->
 		AiActRecorder.rules_epoch))
 
 
-## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
-## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
+const REGIMENT_BASE_RANGE := 273
+
+
+## Shared by the contact and sight snapshots. A joined Hero on the tray turns with it.
+## Reads at rest already restore the tray's transform. A local preview owns its live turn.
+static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
+	if AiActRecorder.rules_epoch < REGIMENT_BASE_RANGE or m.unit == null or RulesRegistry.system_of_unit(m.unit) != "aofr":
+		return {}
+	var tray := m.node.get_parent() as RegimentTray
+	if tray == null:
+		return {}
+	var yaw := tray.global_rotation.y
+	if not start_xz.is_empty():
+		var host: GameUnit = m.unit.get_attached_to() if m.unit.is_attached() else m.unit
+		for row: Array in _sessions.get(host.unit_id, {}).get("start_trays", []):
+			if row[0] == tray:
+				yaw = row[2]
+				break
+		yaw = float(start_xz.get("facing", yaw))
+	var props := OPRArmyManager.model_base_props(m.unit.unit_properties, m)
+	return {"width": float(props.get("base_width_mm", 25)), "depth": float(props.get("base_depth_mm", 25)), "yaw": yaw}
+
+
+static func block_unit(u: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE and u != null and RulesRegistry.system_of_unit(u) == "aofr"
+
+
+static func preview_fire(sc: SoloController, u: GameUnit, target: GameUnit, held: bool) -> Dictionary:
+	if not block_unit(u) or target == null:
+		return {}
+	var core := _reach_board(sc, true)
+	if core != null:
+		var row: Dictionary = core.shot_preview(u.unit_id, target.unit_id, held)
+		if not row.is_empty():
+			return row
+	return {"fires": false, "gap_in": INF, "reach_in": 0, "shortfall": INF}
+
+
+
+## Living models as [x, y, z, kind (round, oval, block), radius, semi_x, semi_z, yaw] in metres.
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
 	if unit == null or SoloController.is_passenger(unit):
@@ -398,6 +436,10 @@ static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := fals
 		var s := SeparationChecker.shape_for_model(m as ModelInstance)
 		var was: Variant = start_xz.get(int(node.get_meta("network_id", 0)))
 		var at: Vector2 = was if was != null else s.center
+		var block := block_base(m, start_xz if was != null else {})
+		if not block.is_empty():
+			rows.append_array([at.x, node.global_position.y, at.y, 2.0, s.radius, block.width / 2000.0, block.depth / 2000.0, block.yaw])
+			continue
 		rows.append_array([at.x, node.global_position.y, at.y, 1.0 if s.kind == SeparationChecker.BaseShape.Kind.OVAL else 0.0,
 			s.radius, s.semi_x, s.semi_z, s.yaw])
 	return rows
@@ -8072,7 +8114,7 @@ static func _reach_signature(sc: SoloController) -> int:
 		var gu := u as GameUnit
 		parts.append([gu.unit_id, gu.models.map(func(m: ModelInstance) -> bool: return m.is_alive), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
-			gu.unit_properties.get("item_grants", {}),
+			gu.unit_properties.get("item_grants", {}), gu.unit_properties.get("limited_used", []),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
 	return hash(parts)
 

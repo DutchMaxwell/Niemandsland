@@ -579,6 +579,18 @@ pub fn sighted_models_with(
     horizontal_sort: bool,
     first_hit: bool,
     mut los: impl FnMut([f64; 3], [f64; 3]) -> bool,
+    pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
+) -> i64 {
+    sighted_indices(shooters, targets, range_m, horizontal_sort, first_hit, |i, j| los(shooters[i], targets[j]), pairs)
+}
+
+fn sighted_indices(
+    shooters: &[[f64; 3]],
+    targets: &[[f64; 3]],
+    range_m: f64,
+    horizontal_sort: bool,
+    first_hit: bool,
+    mut eligible: impl FnMut(usize, usize) -> bool,
     mut pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
 ) -> i64 {
     if shooters.is_empty() || targets.is_empty() {
@@ -587,7 +599,7 @@ pub fn sighted_models_with(
     let range2 = range_m * range_m;
     let mut order: Vec<usize> = Vec::with_capacity(targets.len());
     let mut n = 0;
-    for sp in shooters {
+    for (i, sp) in shooters.iter().enumerate() {
         // Nearest target model first — most likely visible, cheapest to confirm.
         order.clear();
         order.extend(0..targets.len());
@@ -606,7 +618,7 @@ pub fn sighted_models_with(
             if (tp[0] - sp[0]).powi(2) + (tp[2] - sp[2]).powi(2) > range2 {
                 break;
             }
-            if los(*sp, tp) {
+            if eligible(i, ti) {
                 n += 1;
                 if let Some(p) = pairs.as_deref_mut() {
                     p.push([*sp, tp]);
@@ -899,6 +911,32 @@ impl<'a> BlockReach<'a> {
     }
 }
 
+/// Closest qualifying horizontal pair, including for reports and lender ordering.
+/// The caller packs the origin (a bearer or the whole chain) required by that rule.
+/// An unreachable pair cannot lend its sight to a nearer model. No strike height applies.
+pub fn range_pair_in(
+    from: &[SnapModel], to: &[SnapModel], ask: &SightAsk, zones: &[Zone], blockers: &[Blocker],
+) -> f64 {
+    let epoch = ask.rules_epoch;
+    let cylinder = |chain: &[SnapModel], m: &SnapModel| {
+        let own = || chain.iter().filter(|x| x.member == m.member);
+        let r = own().map(|x| x.r).fold(0., f64::max);
+        let h = own().map(|x| x.height_m(epoch)).fold(height_in_for_base_mm(DEFAULT_BASE_MM) * IN2M, f64::max);
+        Cyl { c: [m.p[0], m.p[2]], r, y0: m.p[1], y1: m.p[1] + h }
+    };
+    let mut best = f64::INFINITY;
+    for a in from {
+        for b in to {
+            let gap = geom::footprint_gap_in(geom::to_f32(a.p), a.footprint(epoch), geom::to_f32(b.p), b.footprint(epoch));
+            if gap < best && gap <= ask.reach_in && (ask.waive_los ||
+                has_los(&cylinder(from, a), &cylinder(to, b), ask.to_aircraft, zones, blockers)) {
+                best = gap;
+            }
+        }
+    }
+    best
+}
+
 /// `main._solo_sighted_count` :4125-4147 for ONE weapon: the member's alive
 /// models that have both range and sight to the target unit, whose models
 /// INCLUDE its attached heroes' (:4131-4135).
@@ -946,7 +984,7 @@ pub fn sighted_count(
     })
 }
 
-/// One model of a POSITION SNAPSHOT: where it stands, its circumscribing base radius, its base axes in mm (0, 0 =
+/// One model of a POSITION SNAPSHOT: where it stands, its circumscribing base radius, its base axes in mm (negative width tags a regiment base, 0, 0 =
 /// round) and its facing, and `member` = the unit of its chain it belongs to (0 = the unit itself, k = its k-th
 /// joined hero).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -960,6 +998,18 @@ pub struct SnapModel {
 }
 
 impl SnapModel {
+    fn block(&self, epoch: u32) -> bool {
+        self.w_mm < 0.0 && self.d_mm > 0.0 && rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE)
+    }
+
+    fn footprint(&self, epoch: u32) -> geom::Footprint {
+        if self.block(epoch) {
+            geom::Footprint::Rect { sx: -self.w_mm / 2000., sz: self.d_mm / 2000., yaw: self.yaw }
+        } else {
+            self.gap_shape(epoch).unwrap_or(BaseShape::Round).footprint(self.r)
+        }
+    }
+
     /// An OVAL base as `SeparationChecker.shape_for_model` reads `base_is_oval` (equal axes included).
     fn gap_shape(&self, rules_epoch: u32) -> Option<BaseShape> {
         let yaw = geom::base_turn(self.yaw, rules_epoch);
@@ -1025,7 +1075,8 @@ pub fn sighted_in_snapshot(
     pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
 ) -> i64 {
     let epoch = ask.rules_epoch;
-    if rule_on(epoch, EPOCH_73_V36) && shooter.iter().chain(target).any(|m| m.gap_shape(epoch).is_some()) {
+    let block = shooter.iter().chain(target).any(|m| m.block(epoch));
+    if !block && rule_on(epoch, EPOCH_73_V36) && shooter.iter().chain(target).any(|m| m.gap_shape(epoch).is_some()) {
         let shape = |m: &SnapModel| m.gap_shape(epoch).unwrap_or(BaseShape::Round);
         let mut gap = f64::INFINITY;
         for a in shooter.iter().filter(|m| !ask.own_models_only || m.member == 0) {
@@ -1039,12 +1090,20 @@ pub fn sighted_in_snapshot(
     }
     let whole_unit = !ask.own_models_only && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let first = if whole_unit { shooter.iter().map(|m| m.member).min().unwrap_or(0) } else { 0 };
-    let own: Vec<[f64; 3]> = shooter.iter().filter(|m| m.member == first).map(|m| m.p).collect();
+    let sources = || shooter.iter().filter(|m| m.member == first);
+    let own: Vec<[f64; 3]> = sources().map(|m| m.p).collect();
+    let feet = block.then(|| sources().map(|m| m.footprint(epoch)).collect::<Vec<_>>());
     let targets: Vec<[f64; 3]> = target.iter().map(|m| m.p).collect();
     let (from_r, to_r) = (holder_radius_m(shooter, epoch), holder_radius_m(target, epoch));
     let (from_h, to_h) = (chain_height_m(shooter, epoch), chain_height_m(target, epoch));
-    let range_m = ask.reach_in * IN2M + (from_r + to_r);
-    sighted_models_with(&own, &targets, range_m, true, ask.first_hit, |sp, tp| {
+    // Centre order cannot bound turned corners. Keep the range and sight tests on the same pair.
+    let range_m = if block { f64::INFINITY } else { ask.reach_in * IN2M + (from_r + to_r) };
+    sighted_indices(&own, &targets, range_m, true, ask.first_hit, |i, j| {
+        let (sp, tp) = (own[i], targets[j]);
+        if let Some(feet) = &feet {
+            let gap = geom::footprint_gap_in(geom::to_f32(sp), feet[i], geom::to_f32(tp), target[j].footprint(epoch));
+            if gap > ask.reach_in { return false; }
+        }
         ask.waive_los
             || has_los_skipping(
                 &Cyl { c: [sp[0], sp[2]], r: from_r, y0: sp[1], y1: sp[1] + from_h },
