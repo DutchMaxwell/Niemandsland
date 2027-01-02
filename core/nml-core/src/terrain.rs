@@ -763,6 +763,7 @@ impl Terrain {
     /// container interiors as solid props just like the table's physics probe.
     pub fn block_containers(&mut self, reach_m: f64) {
         if self.blocker_boxes_m.is_empty() && !self.containers.is_empty() {
+            self.uid = fresh_uid();
             self.blocker_boxes_m = self
                 .containers
                 .iter()
