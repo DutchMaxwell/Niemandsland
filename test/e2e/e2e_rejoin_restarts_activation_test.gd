@@ -2567,9 +2567,9 @@ func _host_with_a_record() -> void:
 
 
 ## Who was away while this table went on with their attack reads it once, when their table stands again. RED: never, for the line of that
-## moment went out while nobody was there. It is not for another person on that seat, nor for another table.
+## moment went out while nobody was there. It is not for another person on that seat, nor for another table. A new room is no other table.
 func test_a_player_who_was_away_reads_who_rolled(way: String, said: int, test_parameters := [["away", 1], ["lost again before it stood", 1],
-		["on another seat", 1], ["still builds", 1], ["there", 0], ["its end", 0], ["only walked", 0], ["somebody else", 0], ["another table", 0]]) -> void:
+		["on another seat", 1], ["still builds", 1], ["there", 0], ["its end", 0], ["only walked", 0], ["somebody else", 0], ["another table", 0], ["in a new room", 1]]) -> void:
 	await _table()
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
 	if way == "only walked":
@@ -2598,6 +2598,14 @@ func test_a_player_who_was_away_reads_who_rolled(way: String, said: int, test_pa
 		_t.net.token_to_slot = {"three": 1, "two": 2}
 	elif way == "on another seat":
 		_t.net.token_to_slot = {"one": 3, "two": 2}
+	elif way == "in a new room":   # the same battle goes on there, and the same player joins with the new code
+		var room: Array = _t.net.table_number.wire()
+		await _leave_room("disconnect")
+		_t.net.active = true
+		_t.net.is_host = true
+		_t.net.table_number.open_room()
+		assert_array(_t.net.table_number.wire()).override_failure_message("fixture: the old room").is_not_equal(room)
+		_t.net.token_to_slot = {"one": 1, "two": 2}
 	var seat := 3 if way == "on another seat" else 1
 	if way == "lost again before it stood":
 		_t.net.peer_to_slot = {1: 1, 2: 2}
