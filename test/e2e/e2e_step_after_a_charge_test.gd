@@ -574,6 +574,7 @@ func test_a_turned_group_does_not_move_who_stays() -> void:
 	var t := await _one_part_has_the_step("O", true)
 	var who: GameUnit = t[0]
 	var other: GameUnit = t[1]
+	_t.main.object_manager._network_manager = _t.net   # the drag machine's own sends reach the other table
 	await _charge()
 	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	var stood := _places(other)
@@ -603,6 +604,7 @@ func test_a_nudged_stayer_goes_back_at_the_confirm(hero_has_it: bool, test_param
 	var t := await _one_part_has_the_step("O", hero_has_it)
 	var who: GameUnit = t[0]
 	var other: GameUnit = t[1]
+	_t.main.object_manager._network_manager = _t.net   # the drag machine's own sends reach the other table
 	await _charge()
 	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and not _step_card().is_empty())
 	var stood := _places(other)
