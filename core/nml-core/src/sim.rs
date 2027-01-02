@@ -34,6 +34,7 @@ use crate::combat::{
 };
 // NML-1073 M5 D6a-B4 — the per-model sight twin, used only behind `sighting`.
 use crate::sight;
+use crate::regiment::{base_ranges, RangePair};
 use crate::geom::{self, V3};
 use crate::acts::{
     rule_on, CURRENT_RULES_EPOCH, EPOCH_94_PARITY_BATCH, EPOCH_3_TABLE_RULES, EPOCH_5_TABLE_RULES,
@@ -6166,7 +6167,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     if base_ranges(state, from, e, rules_epoch) {
         let arc = crate::regiment::shooting_arc(state, from, rules_epoch);
-        return state.sees_idx(from, e) && sight::block_reach(state, from, e, range_in, rules_epoch, arc, None, true).0 > 0;
+        return state.sees_idx(from, e) && sight::block_reach(state, from, e, range_in, rules_epoch, arc, None, true, false).0 > 0;
     }
     state.sees_idx(from, e)
         && crate::regiment::front_arc_open(state, from, e, rules_epoch)
@@ -6187,7 +6188,7 @@ pub(crate) fn valid_shot_target_on(
         let zones = board_zones(t, seams.shelf_sight, epoch);
         let blockers = sight::blockers_of(state, from, e, epoch);
         let arc = crate::regiment::shooting_arc(state, from, epoch);
-        return sight::block_reach(state, from, e, range_in, epoch, arc, Some((&zones, &blockers)), true).0 > 0;
+        return sight::block_reach(state, from, e, range_in, epoch, arc, Some((&zones, &blockers)), true, false).0 > 0;
     }
     valid_shot_target(state, from, e, range_in, seams.rules_epoch)
         && board.filter(|t| t.is_valid()).is_none_or(|t| {
@@ -7385,8 +7386,6 @@ pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> 
     range_gap_at(state, a_pos, si, ti, state.command_epoch)
 }
 
-use crate::regiment::{base_ranges, RangePair};
-
 fn range_gap_at(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize, epoch: u32) -> f64 {
     if let Some(pair) = RangePair::at(state, si, a_pos, None, ti, epoch) {
         return pair.gap_in(|_, _| true);
@@ -7464,7 +7463,7 @@ fn block_pick_gap(state: &State, from: usize, to: usize, sight: bool, chain: boo
     if let Some(t) = board.filter(|_| sight) {
         let zones = board_zones(t, seams.shelf_sight, epoch);
         let blockers = sight::blockers_of(state, from, to, epoch);
-        return Some(sight::block_reach(state, from, to, f64::INFINITY, epoch, None, Some((&zones, &blockers)), chain).1);
+        return Some(sight::block_reach(state, from, to, f64::INFINITY, epoch, None, Some((&zones, &blockers)), chain, false).1);
     }
     if chain { block_target_gap(state, from, None, to, epoch) } else { Some(unit_gap_in(state, from, to, epoch)) }
 }
@@ -9093,7 +9092,15 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
             needs_los: entry.needs_los,
             epoch,
         };
-        pairs += table_spell_targets(&rows, &cast, |o, t| match &sources[o] {
+        let block_gap = |o: usize, t: usize, narrow: bool| {
+            let source = sources[o].as_ref();
+            if !base_ranges(source, o, t, epoch) { return None; }
+            let terrain = board.filter(|_| !narrow && cast.needs_los);
+            let view = terrain.map(|b| (board_zones(b, seams.shelf_sight, epoch), sight::blockers_of(source, o, t, epoch)));
+            let sight = view.as_ref().map(|(z, b)| (z.as_slice(), b.as_slice()));
+            Some(sight::block_reach(source, o, t, f64::INFINITY, epoch, None, sight, !narrow, true).1)
+        };
+        pairs += spell_targets_by(&rows, &cast, block_gap, |o, t| match &sources[o] {
             Cow::Owned(s) => rule_sight(s, board, o, t, seams),
             Cow::Borrowed(_) => state.sees_idx(o, t) && (o == unit || state.los_clear(o, t)),
         }).len();
@@ -14170,18 +14177,26 @@ pub struct TableCast {
 /// casting bonus checks steadiness. Sight is sampled only for reachable pairs. From
 /// `EPOCH_165_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin. From
 /// `EPOCH_199_MARK_GRANTS` a unit without own models is a target while a joined Hero stands: `bases` holds it.
-pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
+pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
+    spell_targets_by(units, cast, |_, _, _| None, sight)
+}
+
+fn spell_targets_by(units: &[SpellUnit], cast: &TableCast, block_gap: impl Fn(usize, usize, bool) -> Option<f64>,
+    mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
-    let gap = |a: &SpellUnit, b: &SpellUnit, narrow_b: bool| contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases),
-        if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases }, vertical).0;
+    let gap = |i: usize, j: usize, narrow_b: bool| block_gap(i, j, narrow_b).unwrap_or_else(|| {
+        let (a, b) = (&units[i], &units[j]);
+        contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases),
+            if narrow_b { b.origin.as_ref().unwrap_or(&b.bases) } else { &b.bases }, vertical).0
+    });
     let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
         if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }
         if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
-            && u.conduit_in.is_some_and(|reach| gap(u, caster, rule_on(cast.epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) <= reach) {
+            && u.conduit_in.is_some_and(|reach| gap(i, cast.caster, rule_on(cast.epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP)) <= reach) {
             origins.push(i);
         }
     }
@@ -14191,7 +14206,7 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     for (i, u) in units.iter().enumerate() {
         let stands = u.alive || (rule_on(cast.epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !u.bases.is_empty());
         if u.side != pool || !stands || u.reserve || u.attached { continue; }
-        if origins.iter().any(|&o| o == i || (gap(&units[o], u, false) <= cast.range_in && (!needs_sight || sight(o, i)))) {
+        if origins.iter().any(|&o| o == i || (gap(o, i, false) <= cast.range_in && (!needs_sight || sight(o, i)))) {
             out.push(i);
         }
     }

@@ -846,7 +846,7 @@ fn blockers_of_at(state: &State, from: usize, to: usize, rules_epoch: u32, heigh
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn block_reach(
     state: &State, member: usize, target: usize, reach_in: f64, epoch: u32,
-    arc: Option<ModelArc>, board: Option<(&[Zone], &[Blocker])>, chain: bool,
+    arc: Option<ModelArc>, board: Option<(&[Zone], &[Blocker])>, chain: bool, vertical: bool,
 ) -> (i64, f64) {
     let size = |u| (unit_radius_m(state, u), unit_height_m(state, u, epoch));
     let shooter = size(member);
@@ -864,7 +864,8 @@ pub(crate) fn block_reach(
         for &(t, ref pair, size) in &targets {
             gap = gap.min(pair.from_in(i, gap.min(reach_in), |j| {
                 let tp = state.positions[t][j];
-                arc.is_none_or(|a| a.holds(sp, tp, size.0))
+                (!vertical || crate::combat::within_melee_height_at(sp[1], tp[1], epoch))
+                    && arc.is_none_or(|a| a.holds(sp, tp, size.0))
                     && board.is_none_or(|(zones, blockers)| has_los(&cyl(shooter, sp), &cyl(size, tp), state.aircraft[t], zones, blockers))
             }));
         }
@@ -900,7 +901,7 @@ pub fn sighted_count(
 ) -> i64 {
     if crate::regiment::base_ranges(state, member, target, rules_epoch) {
         let view = (!indirect).then_some((zones, blockers));
-        return block_reach(state, member, target, reach_in, rules_epoch, arc.filter(|_| !indirect), view, true).0;
+        return block_reach(state, member, target, reach_in, rules_epoch, arc.filter(|_| !indirect), view, true, false).0;
     }
     let mut targets: Vec<[f64; 3]> = Vec::new();
     for &t in std::iter::once(&target).chain(state.attached[target].iter()) {
