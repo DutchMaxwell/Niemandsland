@@ -1371,8 +1371,12 @@ func _army_tray_at_position(screen_pos: Vector2) -> Node3D:
 	var query = PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = 0xFFFFFFFF
 	query.collide_with_bodies = true
+	# The table's collision reaches past its edge, under the trays, and its top lies at the same height: either of the two could be met first.
+	var table := get_tree().get_first_node_in_group("table") as CollisionObject3D
+	if table != null:
+		query.exclude = [table.get_rid()]
 	var result = get_world_3d().direct_space_state.intersect_ray(query)
-	if result and result.collider and result.collider.is_in_group("army_tray"):
+	if result and result.collider and result.collider.is_in_group("army_tray") and result.normal.y > 0.5:   # its top: the table hides its side
 		return result.collider
 	return null
 
