@@ -220,7 +220,9 @@ func _add_unit(pair: Dictionary, pid: int, uid: String, title: String, pos: Vect
 func _move_both(pair: Dictionary, u: Dictionary, pos: Vector3) -> void:
 	for key in ["hmain", "gmain"]:
 		var gu: GameUnit = u[key]
-		(gu.models[0] as ModelInstance).node.global_position = pos
+		var node: Node3D = (gu.models[0] as ModelInstance).node
+		pair[key].object_manager.end_glide(node)   # a sort still gliding would take a figure set on its start as its own
+		node.global_position = pos
 
 
 func _settle_both(pair: Dictionary, frames: int = 4) -> void:
