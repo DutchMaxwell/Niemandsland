@@ -40,14 +40,21 @@ Unspent tokens SHALL expire at the end of the round. When no carrier lives the p
 The rules core SHALL rank a default bearer among the living models of the unit when it resolves the rules
 without a stored choice: the model that offers the most legal spell-and-target pairs, ties by roster
 order; no Hero or other model SHALL be substituted for it. The default SHALL NOT be stored, sent or
-logged; only the owner's choice and the first cast die's lock are stored. The unit card SHALL name a
-caster only when the table has one: a stored choice, an open activation's caster ("suggested"), or a
-computer's cast ("locked"). At deployment with nothing chosen and no activation open the card names
-nobody, and a Manual table without a pick or a guest who only watches sees no suggestion.
+logged; only the owner's choice and the first cast die's lock are stored.
 
 #### Scenario: The aim preview uses the ranked model
 - **WHEN** a Caster Group unit is set up, no choice is stored and no cast has been made
 - **THEN** the target picker's aim preview asks the core and uses its ranked model, and no default is written on the unit
+
+### Requirement: The unit card names a caster only when the table has one
+The unit card SHALL name a caster only when the table has one: a stored choice, an open activation's
+caster ("suggested"), or a computer's cast ("locked"). At deployment with nothing chosen and no activation
+open the card names nobody, and a Manual table without a pick or a guest who only watches sees no
+suggestion.
+
+#### Scenario: Nothing chosen and no activation open
+- **WHEN** a Caster Group is deployed with nothing chosen and no activation open
+- **THEN** the unit card names nobody, and a Manual table without a pick or a guest who only watches sees no suggestion
 
 ### Requirement: The owner may change the bearer until this group's first committed attempt
 Until this group's first committed attempt, the owner SHALL be able to choose another living model
@@ -114,22 +121,24 @@ SHALL still pay.
 - **THEN** range and line of sight to the target are taken from that model, the roll gets +1, and the bearer
   still pays
 
-### Requirement: Caster Group state survives save, load and online play
+### Requirement: The choice and the lock travel as one value
 The choice and the lock SHALL travel and be stored as one value (`caster_pick: [model_index, locked]`),
 by durable member identity, through save, load, undo and the online wire; the core's plain keys stay
-`caster_bearer` and `caster_committed`. A file saved during an activation holds its start, lock and tokens
-together: loading it restarts the activation from its start with the lock and the tokens as they were. A
-save from an older epoch without the field SHALL recover the default bearer only in a game whose rules epoch
-knows the choice (246 and up); games below 246 SHALL read as they did. An older recorded epoch SHALL replay
-byte-identically.
-
-#### Scenario: Save before and after the lock
-- **WHEN** a game is saved before the lock and after it
-- **THEN** the loaded game has the same bearer, pool and lock state
+`caster_bearer` and `caster_committed`.
 
 #### Scenario: An earlier model is removed
 - **WHEN** a model before the bearer is removed and the game is reloaded
 - **THEN** the bearer still resolves to the same living model
+
+### Requirement: A save holds the activation and older epochs read as they did
+A file saved during an activation holds its start, lock and tokens together: loading it restarts the
+activation from its start with the lock and the tokens as they were. A save from an older epoch without the
+field SHALL recover the default bearer only in a game whose rules epoch knows the choice (246 and up);
+games below 246 SHALL read as they did. An older recorded epoch SHALL replay byte-identically.
+
+#### Scenario: Save before and after the lock
+- **WHEN** a game is saved before the lock and after it
+- **THEN** the loaded game has the same bearer, pool and lock state
 
 ### Requirement: Every applied Caster Group rule writes a battle-log line
 Each applied Caster Group rule (the chosen bearer, a designation, the lock, a replacement and the token
