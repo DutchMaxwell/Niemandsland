@@ -8766,6 +8766,9 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 		return
 	var s: Dictionary = _sessions[gu.unit_id]
 	s.erase("dragged_while_shaken")
+	s.erase("auto_move")   # the order ends with it, and so does the pick of its shot: closed by Esc it would spend the activation
+	if main._solo_target_mode.has("auto_shot") and acting(main._solo_target_mode["unit"]) == gu:
+		main._solo_end_targeting()
 	back_rows(gu).map(func(row: Array) -> void: main.object_manager.walks.finish(row[0], true))
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []

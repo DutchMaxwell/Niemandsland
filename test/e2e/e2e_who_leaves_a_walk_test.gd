@@ -19,10 +19,10 @@ func after_test() -> void:
 	_t = null
 
 
-func _row(called: String, size: int, rules := []) -> Dictionary:
+func _row(called: String, size: int, rules := [], gun := 0) -> Dictionary:
 	return {"id": called, "selectionId": called + "s", "name": called, "size": size, "cost": 100, "quality": 2, "defense": 5, "rules": rules,
 		"items": [], "upgrades": [], "selectedUpgrades": [], "weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": called + "b",
-		"name": "Blade", "range": 0, "attacks": 1, "count": size, "specialRules": []}]}
+		"name": "Rifle" if gun > 0 else "Blade", "range": gun, "attacks": 1, "count": size, "specialRules": []}]}
 
 
 func _unit(called: String) -> GameUnit:
@@ -43,10 +43,10 @@ func _put(called: String, x_in: float, z_in: float) -> void:
 
 
 ## Mine and Truck are this player's, Foe is the other player's. This table is the host's, in round 2.
-func _table() -> void:
+func _table(gun := 0, rules := []) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	GraphicsSettings.enforce_movement_limit = false
-	await _t.import_data({"id": "l1", "name": "One", "gameSystem": "gf", "specialRules": [], "units": [_row("Mine", 5),
+	await _t.import_data({"id": "l1", "name": "One", "gameSystem": "gf", "specialRules": [], "units": [_row("Mine", 5, rules, gun),
 		_row("Truck", 1, [{"name": "Transport", "rating": 11, "label": "Transport(11)"}])]}, 1)
 	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": "gf", "specialRules": [], "units": [_row("Foe", 5)]}, 2)
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
@@ -340,6 +340,182 @@ func test_a_figure_deleted_in_its_walk_leaves_nothing_behind(all: bool, batch: b
 	var ends: Array = stay.map(func(i: int) -> Vector3: return walk[1][i])
 	_assert_places(_places(others), ends, "the others")
 	_assert_places(_written(others), ends, "written")
+
+
+## The lines of Mine's Auto orders that say `what`.
+func _orders(what: String) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.begins_with("Auto: Mine") and l.contains(what)).size()
+
+
+## Every question of the table from now on, answered with `yes`.
+func _questions(yes: bool) -> Array:
+	var asked: Array = []
+	_t.main.child_entered_tree.connect(func(n: Node) -> void:
+		if n is PromptCard:
+			asked.append(n.title)
+			n.resolve(yes))
+	return asked
+
+
+## A second order in the beat before the walk. RED: the unit still stood at its start, so it was taken for one that has not moved and got both.
+func test_a_second_order_in_the_beat_is_refused() -> void:
+	await _table()
+	var mine := _unit("Mine")
+	var figures := _figures("Mine")
+	var over: Array = []
+	var ends: Array = await _order_in_its_beat(over)
+	assert_bool(SoloController.auto_move_spent(_t.main, mine)).override_failure_message("the wheel offers it a second move").is_true()
+	(func() -> void:
+		await ShotFacade.auto_point(_t.main, mine, AiDecision.Action.ADVANCE, Vector3(0.0, 0.0, 2.0 * INCH))
+		over.append(true)).call()
+	await _until("the orders hang", func() -> bool: return over.size() == 2)
+	_assert_places(_places(figures), ends, "not where the first order put it")
+	assert_int(_orders("advances")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+	assert_int(_orders("already moved this activation")).override_failure_message("%s" % [_t.lines]).is_equal(1)
+
+
+## A reset in the beat after the walk, before the shot. With `again` the player gives the next order at once, while the first still hangs in its
+## beat. RED: the first order went on to its shot from the start.
+func test_a_reset_after_the_walk_ends_the_order(again: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(24)
+	var mine := _unit("Mine")
+	var figures := _figures("Mine")
+	var from := _places(figures)
+	var over: Array = []
+	var ends: Array = await _order_in_its_beat(over)
+	SoloHarness.instant(_t.main, false)
+	await _until("no walk", func() -> bool: return _t.main.move_trails.ledger.entries_for_unit(mine.unit_id).size() > 0)
+	_assert_places(_places(figures), ends, "fixture: it has not arrived")
+	assert_array(over).override_failure_message("fixture: the order is done").is_empty()
+	CoreActivation.reset_to_start(_t.main, mine, "")
+	_assert_places(_places(figures), from, "taken back")
+	if not again:
+		await _until("the order hangs", func() -> bool: return not over.is_empty())
+		_assert_places(_places(figures), from, "after the order")
+		_assert_free("after the order")
+	(func() -> void:
+		await ShotFacade.auto_point(_t.main, mine, AiDecision.Action.ADVANCE, Vector3(0.0, 0.0, 14.0 * INCH))
+		over.append(true)).call()
+	await _until("the first order hangs", func() -> bool: return not over.is_empty())
+	assert_bool(again and ShotFacade.picking(_t.main)).override_failure_message("the first order picks the shot of the second").is_false()
+	await _until("the next order hangs", func() -> bool: return over.size() == 2)
+	_assert_places(_places(figures), ends, "the next order")
+	assert_int(_orders("advances")).override_failure_message("%s" % [_t.lines]).is_equal(2)
+	assert_bool(ShotFacade.picking(_t.main)).override_failure_message("the next order has no shot").is_true()
+
+
+## Its move is taken back and its activation is still its own: no pick is open, nothing is spent.
+func _assert_free(what: String) -> void:
+	var mine := _unit("Mine")
+	assert_bool(ShotFacade.picking(_t.main)).override_failure_message("%s: the order goes on to its shot" % what).is_false()
+	assert_bool(mine.is_activated).override_failure_message("%s: its activation is spent" % what).is_false()
+	assert_bool(CoreActivation.session_open(mine.unit_id)).override_failure_message("%s: its activation is closed" % what).is_true()
+
+
+## Another movement mode in the beat before the walk, when the unit has its order and still stands at its start. RED: taken without a question, so
+## the order was an Advance and the mode a Rush.
+func test_another_mode_in_the_beat_asks_first(yes: bool, test_parameters := [[true], [false]]) -> void:
+	await _table(24)
+	var figures := _figures("Mine")
+	var from := _places(figures)
+	var over: Array = []
+	var ends: Array = await _order_in_its_beat(over)
+	_t.main.object_manager.select_objects([figures[0]])
+	var asked := _questions(yes)
+	await SoloHarness.movement_cap(_t.main, ObjectManager.MovementCap.RUSH)
+	assert_array(asked).is_equal(["Change movement mode?"])
+	assert_int(_t.main.object_manager._movement_cap).is_equal(ObjectManager.MovementCap.RUSH if yes else ObjectManager.MovementCap.ADVANCE)
+	await _until("the order hangs", func() -> bool: return not over.is_empty())
+	_assert_places(_places(figures), from if yes else ends, "after the order")
+	if yes:
+		_assert_free("after the order")
+	else:
+		assert_bool(ShotFacade.picking(_t.main)).override_failure_message("the order has lost its shot").is_true()
+
+
+## Another mode while the order's shot is picked. RED: the unit went back and the pick stayed, and the Esc that closed it ended the activation.
+func test_another_mode_closes_the_pick_of_the_order() -> void:
+	await _table(24)
+	var figures := _figures("Mine")
+	var from := _places(figures)
+	var over: Array = []
+	await _order_in_its_beat(over)
+	await _until("the order hangs", func() -> bool: return not over.is_empty())
+	assert_bool(ShotFacade.picking(_t.main)).override_failure_message("fixture: nothing to pick: %s" % [_t.lines]).is_true()
+	_t.main.object_manager.select_objects([figures[0]])
+	assert_array(_questions(true)).is_empty()
+	await SoloHarness.movement_cap(_t.main, ObjectManager.MovementCap.RUSH)
+	_assert_places(_places(figures), from, "taken back")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	await SoloHarness.targeting_input(_t.main, esc)
+	await _t.runner.simulate_frames(3)
+	_assert_free("after Esc")
+
+
+## Another mode is asked for in the beat, and the order goes on under the question. RED: a yes that came late took the move back in the middle of
+## the shot, in the Dangerous test of the End or under the Dash, and after the End it still changed the mode. Unanswered the card stood on.
+func test_a_late_answer_changes_nothing(late: String, test_parameters := [["in its shot"], ["in its test"], ["in its Dash"], ["when it is over"],
+		["never"], ["after another answer"], ["with another unit in hand"], ["while a cut attack is settled"]]) -> void:
+	await _table(24 if late == "in its shot" else 0, [{"name": "Dash", "label": "Dash"}] if late == "in its Dash" else [])
+	var mine := _unit("Mine")
+	mine.unit_properties["faction_folder"] = "custodian_brothers"   # the book of the Dash
+	var figures := _figures("Mine")
+	var ground: Node3D = _t.main.terrain_overlay
+	for cell in 64 if late == "in its test" else 0:
+		ground.grid_cells[ground.world_to_cell(Vector3((cell % 8 * 3.0 - 10.5) * INCH, 0.0, (cell / 8 * 1.5 + 11.0) * INCH))] = TerrainRules.TerrainType.DANGEROUS
+	var selector: Node = _t.main.object_manager
+	assert_bool(await _t.start(mine)).is_true()
+	selector.select_objects([figures[0]])
+	var from := _places(figures)
+	SoloHarness.instant(_t.main, false)
+	if late == "in its shot":
+		ShotFacade.auto_at(_t.main, mine, AiDecision.Action.ADVANCE, _unit("Foe"))
+	else:
+		ShotFacade.auto_point(_t.main, mine, AiDecision.Action.RUSH, Vector3(0.0, 0.0, 18.0 * INCH))
+	await _until("no order", func() -> bool: return _orders("(→") == 1)
+	_assert_places(_places(figures), from, "fixture: the beat is over")
+	var cards: Array = []
+	_t.main.child_entered_tree.connect(func(n: Node) -> void:
+		if n is PromptCard and n.title == "Change movement mode?":
+			cards.append(n))
+	var over: Array = []
+	for mode: int in [ObjectManager.MovementCap.CHARGE] + ([ObjectManager.MovementCap.ADVANCE] if late == "after another answer" else []):
+		(func() -> void:
+			await SoloHarness.movement_cap(_t.main, mode)
+			over.append(mode)).call()
+	assert_array(cards).has_size(2 if late == "after another answer" else 1)
+	if late == "after another answer":
+		cards[1].resolve(true)
+		await _until("the second question stands on", func() -> bool: return over.has(ObjectManager.MovementCap.ADVANCE))
+	elif late == "with another unit in hand":
+		selector.select_objects([_figures("Truck")[0]])
+		await _t.runner.simulate_frames(2)
+	elif late == "while a cut attack is settled":   # the other player's: the button itself refuses then
+		CoreActivation.settling[GUEST] = CoreActivation.THERE
+		await _t.runner.simulate_frames(2)
+	else:
+		await _until("not the time to answer", func() -> bool:
+			match late:
+				"in its shot":
+					return CoreActivation.attack_pending(_t.main)
+				"in its test":
+					return CoreActivation.session_of(mine).get("dice", false)
+				"in its Dash":
+					return CoreActivation.last_move_open(mine)
+			return not CoreActivation.session_open(mine.unit_id))
+	var then := _places(figures)
+	var mode_then: int = selector._movement_cap
+	if late != "never" and is_instance_valid(cards[0]):
+		cards[0].resolve(true)
+	await _until("the question stands on", func() -> bool: return over.has(ObjectManager.MovementCap.CHARGE))
+	_assert_places(_places(figures), then, "after the answer")
+	assert_int(selector._movement_cap).is_equal(mode_then).is_not_equal(ObjectManager.MovementCap.CHARGE)
+	assert_bool(then[0].distance_to(from[0]) > 2.0 * INCH).override_failure_message("fixture: moved").is_equal(
+		late not in ["after another answer", "with another unit in hand", "while a cut attack is settled"])
+	assert_bool(CoreActivation.last_move_open(mine)).override_failure_message("the Dash").is_equal(late == "in its Dash")
+	CoreActivation.settling.erase(GUEST)
 
 
 ## Two units walk at the same time, as when a player ends the activation during the walk and the next unit moves. RED: the end of one walk
