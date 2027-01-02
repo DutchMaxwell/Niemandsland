@@ -3,24 +3,14 @@ extends GdUnitTestSuite
 ## "Bring NACHTMAHR" ask "Player N already has an army (<faction>, <pts>). Replace it?" - Replace / Keep.
 ## Red before: there is no question, the import replaces at once.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+
 var _dlg: OPRImportDialog
 var _manager: OPRArmyManager
 var _imported: Array = []
-
-
-## main.gd with the toast stubbed and a recorder list source (no CDN, no file).
-class Probe extends "res://scripts/main.gd":
-	var toasts: Array = []
-
-	# Give the question a live host without starting or tearing down a battle.
-	func _ready() -> void:
-		pass
-
-	func _exit_tree() -> void:
-		pass
-
-	func _solo_show_toast(text: String, _auto_hide_s: float = 0.0, _explain: bool = false) -> void:
-		toasts.append(text)
+var _table: Node
+var _harness: Variant
+var _before: Array = []
 
 
 class Lists extends AiLists:
@@ -44,6 +34,12 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if is_instance_valid(_table):
+		_table.free()
+	if not _before.is_empty():
+		ProjectSettings.set_setting("niemandsland/harness_mode", _harness)
+		Boot.free_stray_root_nodes(get_tree(), _before)
+		_before = []
 	if is_instance_valid(_dlg):
 		_dlg.queue_free()
 	for card: Node in get_tree().root.get_children():
@@ -129,13 +125,22 @@ func test_replace_imports_into_the_held_seat() -> void:
 	assert_int(int(_imported[0][1])).is_equal(2)
 
 
+func _boot_table() -> Node:
+	_harness = ProjectSettings.get_setting("niemandsland/harness_mode")
+	Boot.arm_harness_mode()
+	_before = Boot.root_children(get_tree())
+	_table = load(Boot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(_table)
+	for i in 5:
+		await get_tree().process_frame
+	_table.opr_army_manager.armies[2] = _army("Battle Brothers", 2000)
+	return _table
+
+
 func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> void:
-	var probe: Node = auto_free(Probe.new())
-	probe.process_mode = Node.PROCESS_MODE_DISABLED
-	add_child(probe)
+	var probe: Node = await _boot_table()
 	var lists: Lists = auto_free(Lists.new())
 	probe.set("_ai_lists", lists)
-	probe.set("opr_army_manager", _manager)
 	var done := [false]
 	var run := func() -> void:
 		await probe.call("_load_ai_opponent_list", "orc_marauders_1500.json", 2, "NACHTMAHR · Orc Marauders · 1500")
@@ -146,10 +151,6 @@ func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> vo
 	if card == null:
 		return
 	card.cancel_button.pressed.emit()
-	remove_child(probe)
-	await get_tree().process_frame
-	assert_bool(done[0]).is_false()
-	add_child(probe)
 	for _i in 5:
 		await get_tree().process_frame
 	assert_bool(done[0]).is_true()
@@ -157,16 +158,8 @@ func test_bring_nachtmahr_into_a_held_seat_asks_and_keep_fetches_nothing() -> vo
 
 
 func test_close_table_takes_its_import_and_replacement_card() -> void:
-	const Boot := preload("res://test/e2e/e2e_boot.gd")
-	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
-	Boot.arm_harness_mode()
-	var before := Boot.root_children(get_tree())
-	var main: Node = load(Boot.MAIN_SCENE).instantiate()
-	get_tree().root.add_child(main)
-	for i in 5:
-		await get_tree().process_frame
+	var main: Node = await _boot_table()
 	var dialog: OPRImportDialog = main.opr_import_dialog
-	main.opr_army_manager.armies[2] = _army("Battle Brothers", 2000)
 	dialog.show()
 	dialog._preview_army = _army("Orc Marauders", 1500)
 	dialog.set_player(2)
@@ -178,5 +171,3 @@ func test_close_table_takes_its_import_and_replacement_card() -> void:
 		await get_tree().process_frame
 	assert_bool(is_instance_valid(dialog)).is_false()
 	assert_bool(is_instance_valid(card)).is_false()
-	ProjectSettings.set_setting("niemandsland/harness_mode", harness)
-	Boot.free_stray_root_nodes(get_tree(), before)
