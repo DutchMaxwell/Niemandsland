@@ -815,6 +815,7 @@
 "test/e2e/e2e_watched_drag_online_test.gd": 27.0,
 "test/e2e/e2e_wave4_ebr_coordinate_test.gd": 40.7,
 "test/e2e/e2e_who_fired_test.gd": 11.4,
+"test/e2e/e2e_who_leaves_a_walk_test.gd": 80.0,
 "test/e2e/e2e_withdrawn_unit_waits_on_its_tray_test.gd": 82.3,
 "test/e2e/e2e_wound_on_a_held_unit_test.gd": 67.1,
 "test/e2e/e2e_wounds_left_to_the_game_test.gd": 63.9,

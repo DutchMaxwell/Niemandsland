@@ -419,10 +419,9 @@ static func ai_core_activation(
 	main._solo_present_move_start(paths)
 	var takes: bool = await main._solo_ai_activation_start(unit, report)
 	var start := report.duplicate()
-	for p in paths:
-		var node: Node3D = (p["model"] as ModelInstance).node
-		var end: Vector3 = (p["path"] as Array)[-1]
-		node.global_position = Vector3(end.x, node.global_position.y, end.z)
+	# As the glide ends: a figure set there by hand would have left its walk.
+	paths.map(main.object_manager.walks.arrive)
+	main.object_manager.walks.over(paths)
 	if call:
 		await main._solo_ai_core_call(unit, report, target, shots)
 	release_ai_board(main)

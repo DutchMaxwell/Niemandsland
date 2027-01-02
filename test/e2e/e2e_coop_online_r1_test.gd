@@ -713,6 +713,59 @@ func test_guest_end_after_ambush_redeployment_brings_one_host_computer_reply(
 	_assert_tables_match(pair, [u_host, u_guest, u_ai_a, u_ai_b], "Ambush Re-Deployment leaves=%s" % str(leaves))
 
 
+## The partner's link is gone while the computer's unit moves, and comes back before its first step is shown, or half way. What was sent of the move went by, so
+## the table the partner is given must have the unit where it goes: now, when it has arrived, and in the next round.
+func test_a_partner_back_in_the_middle_of_the_computers_walk_sees_where_it_goes(half_way: bool, test_parameters := [[false], [true]]) -> void:
+	var pair := await _boot_coop_pair(3)
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredNet = pair["hnet"]
+	var last := _mirror_unit(pair, 1, "HostLast", -14.0, -4.0)
+	var walker := _mirror_unit(pair, 3, "Walker", 12.0, -4.0, [], {"name": "Blade", "range_in": 0, "attacks": 1, "count": 3, "rules": []})
+	for row: Dictionary in [last, walker]:   # as the import leaves them, so that a full table holds their figures
+		for u: GameUnit in [row["h"], row["g"]]:
+			for m: ModelInstance in u.models:
+				m.node.set_meta("game_unit", u)
+				m.node.set_meta("model_index", m.model_index)
+				m.node.set_meta("player_id", int(u.unit_properties["player_id"]))
+				m.node.add_to_group("selectable")
+				m.node.add_to_group("opr_unit")
+	(last["h"] as GameUnit).activate(1)
+	(last["g"] as GameUnit).activate(1)
+	var figure: Node3D = (walker["h"] as GameUnit).models[0].node
+	var start := figure.global_position
+	Facade.set_batch(hmain, false)
+	Facade.set_fast_ai(hmain, false)
+	hnet.peers_by_id.erase(42)
+	var over: Array = []
+	(func() -> void: over.append(await SoloHarness.activate_one_ai(hmain))).call()
+	var until := Time.get_ticks_msec() + 20000
+	var on_its_way := func() -> bool:
+		var legs: Array = hmain.solo_controller.last_move_paths.filter(func(e: Dictionary) -> bool: return e["model"].node == figure)
+		return not legs.is_empty() and figure.global_position.distance_to(legs[0]["end"]) > 0.05 and (figure.global_position.distance_to(start) > 0.01) == half_way
+	while not on_its_way.call() and over.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(over).override_failure_message("fixture: the walk is over").is_empty()
+	assert_bool(on_its_way.call()).override_failure_message("fixture: it does not walk").is_true()
+	hnet.peers_by_id[42] = pair["gnet"]
+	preload("res://test/support/army_import_flow.gd").send_state(hmain, 42)
+	while (over.is_empty() or gmain.save_manager.is_restore_in_flight()) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	await _wait_settled(pair)
+	assert_float(start.distance_to(figure.global_position)).override_failure_message("fixture: it went nowhere").is_greater(0.05)
+	for row: Dictionary in [last, walker]:   # the partner's units are built anew
+		row["g"] = gmain.opr_army_manager.get_game_unit_by_id(row["id"])
+		assert_object(row["g"]).override_failure_message("fixture: %s was not built at the partner's table" % row["id"]).is_not_null()
+		if row["g"] == null:
+			return
+	_assert_tables_match(pair, [last, walker], "after the walk")
+	assert_bool(Facade.press_next_round(hmain)).is_true()
+	while gmain.opr_army_manager.current_round < 2 and Time.get_ticks_msec() < until + 10000:
+		await get_tree().process_frame
+	assert_int(gmain.opr_army_manager.current_round).is_equal(2)
+	_assert_tables_match(pair, [last, walker], "in round two")
+
+
 ## The guest's unit with Reinforcement, with its army profile (the copy is built from it), on both tables. Shaken by the last
 ## activation, the host's: its player has the question on their own screen when this returns.
 func _partner_is_asked(pair: Dictionary, last: Dictionary) -> PromptCard:

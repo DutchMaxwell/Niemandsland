@@ -122,6 +122,7 @@ var _drag_was_networked := false
 const PREVIEW_KEEPALIVE_S: float = 1.0
 const PREVIEW_LEASE_S: float = 3.0
 var _remote_preview_starts: Dictionary = {}
+var walks := ShownWalk.new()
 var _reading_at_rest := 0
 var preview_clock: float = 0.0
 var _preview_keepalive: float = 0.0
@@ -913,7 +914,7 @@ func _add_to_selection(obj: Node3D) -> bool:
 	if obj in _selected_objects:
 		return true
 
-	end_glide(obj)
+	end_glide(obj, false)   # a look at a walking unit does not hurry it
 	_selected_objects.append(obj)
 	# Clear any gold hover overlay on this object first, then apply the green glow,
 	# so the two material overlays never fight over the same mesh.
@@ -1045,7 +1046,9 @@ func loose_places(unit: GameUnit) -> Dictionary:
 	return stood
 
 
+## Who takes a figure in hand, by drag, turn or a formation key, finds it on the ground and at the end of its walk.
 func finish_lowering(obj: Node3D) -> void:
+	walks.finish(obj)
 	if is_instance_valid(obj) and obj.has_meta("drop_tween"):
 		var drop: Tween = obj.get_meta("drop_tween")
 		if drop.is_valid():
@@ -1832,6 +1835,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Measure-on-pickup ghost (UX polish): capture the origin silhouettes BEFORE the lift,
 	# so the ghost shows the true pre-drag pose (what ESC returns to).
+	movable.map(walks.finish)
 	if pickup_ghosts != null:
 		pickup_ghosts.begin(movable)
 
@@ -2325,8 +2329,11 @@ func leave_rest(token: Array) -> void:
 
 
 ## What `read` finds while held pieces stand where they rest (centre and facing); glides stand home.
-## The read must not free a node.
-func read_at_rest(read: Callable, include_local := false) -> Variant:
+## `walked`: a walking unit stands at the end of its walk, too. That is for whoever writes the table down; a rule finds it where it is shown
+## (a Surprise Attack is measured from the start of the route). The read must not free a node.
+func read_at_rest(read: Callable, include_local := false, walked := false) -> Variant:
+	if walked:
+		return walks.read_at_ends(read_at_rest.bind(read, include_local))
 	var token := enter_rest(include_local)
 	var found: Variant = read.call()
 	leave_rest(token)
@@ -5815,7 +5822,9 @@ func _glide_home(piece: Node3D, home: Vector3, facing: Vector3, duration: float)
 
 ## Who takes a piece in hand, here or at another table, or removes it, finds it at the end of its glide: the drag measures from there, and there a
 ## casualty comes back.
-func end_glide(piece: Node3D) -> void:
+func end_glide(piece: Node3D, walk := true) -> void:
+	if walk:
+		walks.finish(piece)
 	if _glides.has(piece.get_instance_id()):
 		(_glides[piece.get_instance_id()][1] as Tween).custom_step(2.0 * SORT_ANIM_DURATION)   # `finished` strikes it off
 
