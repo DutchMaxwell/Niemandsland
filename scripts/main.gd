@@ -19031,8 +19031,11 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 		table.set_biome(settings["biome"])
 		print("[Settings] Biome set to %s" % str(settings["biome"]))
 
+	var synced_zone_wire: Dictionary = {}
 	if settings.has("deployment_type"):
 		var dtype = int(settings["deployment_type"])
+		if map_layout_editor != null:
+			map_layout_editor._on_deployment_type_selected(dtype, false, true)
 		if terrain_overlay and terrain_overlay.has_method("set_deployment_zones"):
 			if settings.has("custom_zones") and terrain_overlay.has_method("set_custom_zones"):
 				var zones = settings["custom_zones"]
@@ -19041,6 +19044,7 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 				if zones is Dictionary:
 					p1 = _zone_points_from_wire(zones.get("player1", []))
 					p2 = _zone_points_from_wire(zones.get("player2", []))
+					synced_zone_wire = zones
 				terrain_overlay.set_custom_zones(p1, p2)
 			terrain_overlay.set_deployment_zones(dtype)
 			if dtype > 0:
@@ -19058,6 +19062,9 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 	# (Deployment-zone type/visibility no longer drives the trail chalk — the formal game phase does.)
 
+	var synced_table_inches: Array[Vector2] = []
+	var synced_objective_owners: Array[int] = []
+	var has_synced_objectives := false
 	if settings.has("objectives"):
 		var objectives = settings["objectives"]
 		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
@@ -19069,9 +19076,9 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
 					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
-			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
-				map_layout_editor.grid_container.queue_redraw()
+			has_synced_objectives = true
+			synced_table_inches = table_inches
+			synced_objective_owners = owners
 			terrain_overlay.update_objectives(world_objs, owners)
 
 	if settings.has("terrain_layout"):
@@ -19124,6 +19131,13 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 
 		print("[Settings] Terrain layout received: %d cells, %d walls, %d objects" % [
 			grid_cells.size(), wall_segments.size(), placed_objects.size()])
+
+	if not synced_zone_wire.is_empty() and map_layout_editor != null:
+		map_layout_editor.set_custom_zones_from_wire(synced_zone_wire)
+
+	if has_synced_objectives and map_layout_editor != null:
+		map_layout_editor.set_objectives_from_table_inches(synced_table_inches, synced_objective_owners)
+		map_layout_editor.grid_container.queue_redraw()
 
 
 ## Update network UI visibility based on connection state

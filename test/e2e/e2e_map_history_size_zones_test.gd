@@ -184,3 +184,104 @@ func test_choosing_a_deployment_type_is_one_step_and_undo_reaches_the_table_and_
 	fake.is_host = false
 	MapHost.remote_table_settings(main, undone)
 	assert_int(_overlay().current_deployment_type).is_equal(0)
+
+
+func test_incoming_settings_refreshes_the_map_editors_zone_type_list(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	fake.is_host = false
+	assert_int(ed.deployment_type_option.selected).is_equal(0)
+	MapHost.remote_table_settings(main, {"deployment_type": 1})
+	await E2EBoot.settle(get_tree())
+	assert_int(ed.deployment_type_option.selected).override_failure_message(
+		"zone type list kept %d after deployment type 1 arrived" % ed.deployment_type_option.selected).is_equal(1)
+	assert_int(ed.deployment_type).is_equal(1)
+	assert_int(_overlay().current_deployment_type).is_equal(1)
+	assert_array(_settings("deployment_type")).override_failure_message(
+		"the guest echoed the incoming deployment type").is_empty()
+
+
+func test_incoming_layout_refreshes_the_rotation_slider_and_label(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	fake.is_host = false
+	assert_float(ed.rotation_slider.value).is_equal(0.0)
+	MapHost.remote_table_settings(main, {"terrain_layout": {
+		"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+	await E2EBoot.settle(get_tree())
+	assert_float(ed.grid_rotation_degrees).is_equal(30.0)
+	assert_float(ed.rotation_slider.value).override_failure_message(
+		"slider kept %.1f after an incoming map at 30 deg" % ed.rotation_slider.value).is_equal(30.0)
+	assert_str(ed.rotation_label.text).override_failure_message(
+		"label kept '%s' after an incoming map at 30 deg" % ed.rotation_label.text).contains("30")
+
+
+func test_incoming_settings_converts_objectives_at_the_incoming_angle(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	fake.is_host = false
+	var settings := {
+		"table_size": [4, 4],
+		"objectives": [[0.2, 0.05, 0.1, 0], [0.4, 0.05, -0.2, 0]],
+		"terrain_layout": {
+			"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}}
+	var inches: Array = [Vector2(0.2, 0.1) / 0.0254, Vector2(0.4, -0.2) / 0.0254]
+	MapHost.remote_table_settings(main, settings)
+	await E2EBoot.settle(get_tree())
+	var before: Array = ed.mission_objectives.duplicate()
+	ed.set_objectives_from_table_inches(inches, [0, 0])
+	assert_array(before).override_failure_message(
+		"objectives were converted with the old angle: %s vs %s" % [before, ed.mission_objectives]).is_equal(ed.mission_objectives)
+	assert_str((ed._objectives_status_label as Label).text).override_failure_message(
+		"objective count kept '%s'" % (ed._objectives_status_label as Label).text).contains("2 objectives")
+
+
+func test_incoming_layout_cancels_a_half_drawn_zone_without_a_step(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	ed.deployment_type = ed.DeploymentType.CUSTOM
+	ed.custom_zone_editing = true
+	ed.custom_zone_current_player = 1
+	ed.custom_zone_vertices_p1.assign([Vector2(10, 10), Vector2(20, 10)])
+	fake.is_host = false
+	MapHost.remote_table_settings(main, {"terrain_layout": {
+		"table_size": [4, 4], "grid_rotation": 0.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+	await E2EBoot.settle(get_tree())
+	assert_bool(ed.custom_zone_editing).override_failure_message(
+		"a half drawn zone stayed open across the incoming map").is_false()
+	assert_int(ed._undo_stack.size()).is_equal(0)
+
+
+func test_a_custom_type_refresh_with_polygons_then_type_only_keeps_them(timeout := 120000) -> void:
+	MapHost.open_map(main)
+	var ed := _ed()
+	fake.is_host = false
+	var zones := {
+		"player1": [[1.5, -0.5], [2.5, -0.5], [2.0, 0.5]],
+		"player2": [[-1.5, -0.5], [-2.5, -0.5], [-2.0, 0.5]]}
+	MapHost.remote_table_settings(main, {
+		"deployment_type": 2,
+		"custom_zones": zones,
+		"terrain_layout": {
+			"table_size": [4, 4], "grid_rotation": 30.0, "grid_cells": {}, "wall_segments": [], "placed_objects": []}})
+	await E2EBoot.settle(get_tree())
+	var wire: Dictionary = ed.get_custom_zone_data()["wire"]
+	assert_int(ed.custom_zone_vertices_p1.size()).override_failure_message(
+		"the guest editor kept no polygons from the message").is_equal(3)
+	var got: Array = wire.get("player1", [])
+	assert_int(got.size()).is_equal(3)
+	for i in range(mini(got.size(), 3)):
+		assert_float(float(got[i][0])).override_failure_message(
+			"editor polygon x differs after final-frame decoding").is_equal_approx(float(zones["player1"][i][0]), 0.02)
+		assert_float(float(got[i][1])).override_failure_message(
+			"editor polygon z differs after final-frame decoding").is_equal_approx(float(zones["player1"][i][1]), 0.02)
+	assert_int(_overlay().get_custom_zones()["player1"].size()).is_equal(3)
+	fake.sent.clear()
+	MapHost.remote_table_settings(main, {"deployment_type": 2})
+	await E2EBoot.settle(get_tree())
+	assert_int(_overlay().get_custom_zones()["player1"].size()).override_failure_message(
+		"a type-only refresh erased the guest's polygons").is_equal(3)
+	assert_int(ed.custom_zone_vertices_p1.size()).override_failure_message(
+		"a type-only refresh erased the editor's polygons").is_equal(3)
+	assert_array(_settings("deployment_type")).override_failure_message(
+		"the guest sent deployment settings back").is_empty()

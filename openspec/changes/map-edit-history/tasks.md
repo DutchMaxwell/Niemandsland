@@ -20,10 +20,10 @@ It needs no code task here.
 
 ## 2. Resize boundary
 
-- [ ] 2.1 A physical table size change clears both stacks, whether populated or clear; the notice stops promising
+- [x] 2.1 A physical table size change clears both stacks, whether populated or clear; the notice stops promising
   Ctrl+Z. Depends on 1.1. Proof: red on main first — resize 6 × 4 to 4 × 4 ft both populated and clear, Undo
   cannot resurrect the old size; neighbours: `map_layout*`, Disk.
-- [ ] 2.2 A replacement or resize cancels a held paint stroke or partial custom zone without a step; releasing
+- [x] 2.2 A replacement or resize cancels a held paint stroke or partial custom zone without a step; releasing
   afterwards changes nothing. Depends on 2.1. Proof: hold paint through a replacement, release, Undo, repeat with
   half a zone; red on main first.
 
