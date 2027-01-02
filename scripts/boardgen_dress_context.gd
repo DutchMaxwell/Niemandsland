@@ -13,6 +13,7 @@ var nx: int = 0
 var nz: int = 0
 var cell_in: float = 0.0
 var origin_in := Vector2.ZERO
+var ladder_strips: Array[Rect2] = []
 var _index: DressGridIndex
 var _scan := false
 var _kept_clear: Dictionary = {}
@@ -31,6 +32,7 @@ func _init(
 	nz = int(layout.get("nz", 0))
 	cell_in = float(layout.get("cell_in", 0.0))
 	origin_in = Vector2(nx, nz) * cell_in * -0.5
+	ladder_strips = BoardgenDressRules._ladder_zones(layout)
 	if not _scan:
 		_index = DressGridIndex.new(layout)
 
