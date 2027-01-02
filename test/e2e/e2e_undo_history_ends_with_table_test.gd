@@ -143,6 +143,32 @@ func test_replacing_one_list_keeps_the_other_seats_history() -> void:
 	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()
 
 
+func test_start_keeps_the_deployed_facing_but_a_wood_can_still_turn_back() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.table_feet(Vector2(4, 4))
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, -15.0)
+	_t.unit("gf", 2, "Foe", 1, 12, 0.0, 15.0)
+	_figures_on_the_table()
+	var wood: Node3D = _t.main.object_manager.spawn_sandbox_terrain(
+		"forest_small", ObjectManager.SandboxPropKind.FOREST, Vector3.ZERO, false)
+	var before := wood.rotation.y
+	_rotate(wood, 0.3)
+	var figure := _node(mine)
+	_rotate(figure, 0.6)
+	var facing := figure.rotation.y
+	_rotate(figure, 0.2)
+	assert_str(_undo()).starts_with("Rotate")
+	assert_float(figure.rotation.y).is_equal_approx(facing, 0.0001)
+	assert_bool(_t.main.undo_manager.can_redo()).is_true()
+	await _t.press_start()
+	assert_int(_t.main.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_bool(_t.main.undo_manager.can_redo()).is_false()
+	assert_str(_undo()).starts_with("Rotate")
+	assert_float(figure.rotation.y).is_equal_approx(facing, 0.0001)
+	assert_float(wood.rotation.y).is_equal_approx(before, 0.0001)
+
+
 func test_a_mixed_rotation_keeps_the_survivor_when_one_army_is_replaced() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	await _t.import_data(_list("One", "Mine"), 1)
