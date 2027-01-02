@@ -12950,8 +12950,13 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			if why == "outside the front arc": return "%s is outside the front arc" % w
 			return "%s is not fired (%s)" % [w, why]
 		var parts: Array = []
+		var cumber_why := ""
 		for row in rows:
-			parts.append(clause.call(row[2]))
+			var text: String = clause.call(row[2])
+			if text.begins_with("Cumbersome: "):
+				if text == cumber_why: continue
+				cumber_why = text
+			parts.append(text)
 		return "no weapon can fire: " + "; ".join(PackedStringArray(parts))
 	var dist := CoreActivation.melee_gap_in(attacker, target)
 	if dist == INF:
