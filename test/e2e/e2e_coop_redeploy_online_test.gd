@@ -237,6 +237,38 @@ func _mirror_unit(room: Dictionary, pid: int, uid: String, uname: String, pos: V
 	}
 
 
+func _mirror_regiment(room: Dictionary, pid: int, uid: String, uname: String, pos: Vector3,
+		rules: Array = []) -> Dictionary:
+	var u := _mirror_unit(room, pid, uid, uname, pos, rules, "aofr")
+	var tray_nid := _next_nid + 1
+	_next_nid += 1
+	var trays := {}
+	for k in ["h", "g"]:
+		var main: Node = room[k + "main"]
+		var gu: GameUnit = u[k]
+		gu.unit_properties["regiment_mode"] = true
+		var tray := RegimentTray.new()
+		tray.name = "%s_Tray" % uid
+		main.object_manager.add_child(tray)
+		tray.set_meta("network_id", tray_nid)
+		tray.set_meta("opr_unit_id", uid)
+		tray.set_meta("opr_player_id", pid)
+		tray.set_meta("game_unit", gu)
+		tray.global_position = pos
+		var mi: ModelInstance = gu.models[0]
+		mi.node.reparent(tray, false)
+		mi.node.position = Vector3.ZERO
+		mi.node.set_meta(RegimentTray.MEMBER_META, true)
+		var reg := Regiment.new()
+		reg.game_unit = gu
+		reg.tray = tray
+		tray.set_meta("regiment", reg)
+		main.opr_army_manager.regiments[uid] = reg
+		trays[k] = tray
+	u["trays"] = trays
+	return u
+
+
 func _drag_node(room: Dictionary, acting: Node, node: Node3D, target_world: Vector3,
 		keep_selection := false) -> void:
 	var mid := (node.global_position + target_world) * 0.5
@@ -382,3 +414,112 @@ func test_the_partners_zone_is_the_zone_of_their_side(timeout := 120000) -> void
 	await E2EBoot.settle(get_tree(), 4)
 	assert_str(hmain.table_deploy_break(near["h"])).is_empty()
 	assert_str(hmain.table_deploy_break(far["h"])).is_not_empty()
+
+
+func _plain_click(room: Dictionary, acting: Node, node: Node3D) -> void:
+	var cam := Facade.focus_table_for_input(acting, room["mains"], node.global_position)
+	await E2EBoot.settle(get_tree(), 2)
+	var at := cam.unproject_position(node.global_position + Vector3(0.0, 0.04, 0.0))
+	Setup.select_objects(acting, [])
+	E2EBoot.click_canvas(acting.get_viewport(), at, true)
+	await E2EBoot.settle(get_tree(), 2)
+	E2EBoot.click_canvas(acting.get_viewport(), at, false)
+	await E2EBoot.settle(get_tree(), 2)
+
+
+func _hand(main: Node) -> String:
+	return str(Setup.coop_redeploy_state(main).get("unit", ""))
+
+
+## The host's table in the step, its question to player 1 still without a unit.
+func _open_question(room: Dictionary) -> void:
+	Setup.roll_off(room["hmain"], {"winner_is_ai": false, "phase": "redeploy", "human_turn": false, "human_out": true})
+	Setup.restore_question(room["hmain"], _question())
+	Setup.broadcast_room(room["hmain"])
+	await E2EBoot.settle(get_tree(), 4)
+
+
+func test_a_plain_click_chooses_nothing_and_a_drag_chooses_the_unit(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	await _open_question(room)
+	var at := _node(a).global_position
+	await _plain_click(room, hmain, _node(a))
+	assert_str(_hand(hmain)).is_empty()
+	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30))
+	assert_float(_node(a).global_position.z).override_failure_message("the first drag moves the unit").is_greater(at.z + 0.1)
+	assert_str(_hand(hmain)).is_equal("u_a")
+	var start: Array = (Setup.coop_redeploy_state(hmain)["start"] as Dictionary).values()[0]
+	assert_vector(Vector3(start[0], start[1], start[2])).override_failure_message("where it stood before").is_equal_approx(at, EPS)
+	assert_str(_hand(room["gmain"])).is_equal("u_a")
+	assert_str(Setup.deploy_strip_text(hmain)).contains("HostAlpha is chosen")
+
+
+func test_choosing_another_unit_puts_the_first_back_on_both_tables(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45))
+	await _open_question(room)
+	var at := _node(a).global_position
+	var turn := _node(a).rotation.y
+	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30))
+	await _turn_node_with_r(room, hmain, _node(a), Vector3(-0.45, 0.0, 0.10))
+	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
+	assert_str(_hand(hmain)).is_equal("u_b")
+	for side: String in ["h", "g"]:
+		assert_vector(_node(a, side).global_position).override_failure_message(side).is_equal_approx(at, EPS)
+		assert_float(absf(angle_difference(_node(a, side).rotation.y, turn))).override_failure_message(side).is_less(0.05)
+
+
+func test_choosing_a_second_unit_puts_a_block_back_on_both_tables(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var block := _mirror_regiment(room, 1, "u_blk", "HostBlock", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45), [], "aofr")
+	await _open_question(room)
+	var tray: Node3D = block["trays"]["h"]
+	var at := tray.global_position
+	await _drag_node(room, hmain, tray, Vector3(-0.45, 0.0, -0.25))
+	assert_str(_hand(hmain)).is_equal("u_blk")
+	assert_float(tray.global_position.z).override_failure_message("the block moves").is_greater(at.z + 0.1)
+	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
+	for side: String in ["h", "g"]:
+		assert_vector((block["trays"][side] as Node3D).global_position).override_failure_message(side).is_equal_approx(at, EPS)
+
+
+func test_a_saved_table_resumes_the_question_with_the_unit_in_hand(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	await _open_question(room)
+	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30))
+	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+	Setup.restore_question(hmain, {})
+	Setup.restore_checkpoint(hmain, saved)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(Setup.checkpoint_lost(hmain)).is_false()
+	assert_str(_hand(hmain)).is_equal("u_a")
+	assert_str(Setup.deploy_strip_text(hmain)).contains("HostAlpha is chosen")
+
+	var damaged: Dictionary = JSON.parse_string(JSON.stringify(saved))
+	damaged["redeploy_coop"]["start"] = {}
+	var stands := _node(a).global_position
+	Setup.restore_checkpoint(hmain, damaged)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(_hand(hmain)).override_failure_message("a start that fits nothing is none").is_empty()
+	assert_vector(_node(a).global_position).is_equal_approx(stands, EPS)
+
+
+func test_a_table_without_a_question_survives_two_loads(timeout := 120000) -> void:
+	var room := await _boot_room()
+	var hmain: Node = room["hmain"]
+	_mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
+	Setup.roll_off(hmain, {"winner_is_ai": false, "phase": "main", "human_turn": false, "human_out": true})
+	for _i in 2:
+		var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
+		hmain.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		Setup.restore_checkpoint(hmain, saved)
+		await E2EBoot.settle(get_tree(), 4)
+		assert_bool(Setup.checkpoint_lost(hmain)).is_false()
