@@ -14244,7 +14244,9 @@ pub(crate) fn cast_phase_on(
     mut rng: Option<&mut GodotRng>,
 ) {
     // p.10: a Shaken unit spends its activation idle and never casts.
-    if state.shaken[si] || (rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams)) {
+    if (!rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_CAST) && state.shaken[si])
+        || whole_unit_shaken_in(state, si, seams)
+    {
         return;
     }
     let Some(at) = standing_member(state, si, seams) else {
@@ -20784,6 +20786,30 @@ mod cast_fold_tests {
 
     fn hero_only() -> Seams {
         Seams { hero_attach: true, ..Seams::default() }
+    }
+
+    #[test]
+    fn a_lone_caster_ignores_only_the_fallen_hosts_shaken_mark_from_epoch_276() {
+        let (st, statics) = host_and_caster_hero();
+        let los = vec![true; st.units()];
+        for epoch in [275, 276] {
+            for (host_alive, host_shaken, hero_shaken, casts) in [
+                (true, true, false, false),
+                (false, false, true, false),
+                (false, false, false, true),
+                (false, true, false, epoch >= 276),
+            ] {
+                let mut s = st.clone();
+                if !host_alive {
+                    s.alive[0] = 0;
+                    s.positions[0].clear();
+                    s.wounds[0].clear();
+                }
+                (s.shaken[0], s.shaken[1]) = (host_shaken, hero_shaken);
+                cast_phase(&statics, &mut s, 0, &los, Seams { rules_epoch: epoch, ..fold() }, None);
+                assert_eq!(s.casts[1] < st.casts[1], casts, "epoch {epoch}, host alive {host_alive}, Shaken {host_shaken}/{hero_shaken}");
+            }
+        }
     }
 
     #[test]

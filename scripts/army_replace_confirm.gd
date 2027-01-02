@@ -19,19 +19,19 @@ static func occupied(armies: Dictionary, player_id: int) -> bool:
 
 
 ## Asks while the seat is held; true = go on (Replace), false = leave the seat as it is (Keep, Esc).
-static func ask(armies: Dictionary, player_id: int) -> bool:
-	return await _ask(text(player_id, armies[player_id]))
+static func ask(armies: Dictionary, player_id: int, host: Node) -> bool:
+	return await _ask(text(player_id, armies[player_id]), host)
 
 
 ## A restored or synchronized seat may have models without a local army list.
-static func ask_models(player_id: int, count: int) -> bool:
+static func ask_models(player_id: int, count: int, host: Node) -> bool:
 	var question := "1 model. Replace it?" if count == 1 else "%d models. Replace them?" % count
-	return await _ask("Player %d already has %s" % [player_id, question])
+	return await _ask("Player %d already has %s" % [player_id, question], host)
 
 
-static func _ask(question: String) -> bool:
+static func _ask(question: String, host: Node) -> bool:
 	var card := PromptCard.new("Replace the army?", question, "Replace", "Keep")
 	card.layer = LAYER
 	card.add_to_group(PromptCard.COVERING)
 	(Engine.get_main_loop() as SceneTree).root.add_child(card)
-	return bool(await card.answer())
+	return bool(await card.answer(false, Callable(), host))

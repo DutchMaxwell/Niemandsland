@@ -686,9 +686,9 @@ pub struct State {
     /// `capture()`'s attachment keys resolved to ROSTER indices — battle_sim.gd:
     /// 1249-1258 stamps `attached` (a unit's attached heroes' snapshot keys, in
     /// capture order) and `attached_to` (its host's key, "" for none).
-    /// `sim::in_unit_group` reads them and nothing ever writes
-    /// them, so `clone_state` shares the reference (battle_sim.gd:490-494) and an
-    /// `Rc` bump is the whole copy here. A key the roster does not carry is
+    /// `clone_state` shares the links (battle_sim.gd:490-494). A Reinforcement
+    /// copy severs its old links on arrival using copy-on-write.
+    /// A key the roster does not carry is
     /// dropped: the GDScript puts it in the key set too, but the obstacle loop
     /// walks `next["units"]` and can never match it. Empty/None on a corpus
     /// recorded before NML-1073 S1.
