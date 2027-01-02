@@ -17965,11 +17965,13 @@ fn resolve_with(
         if let (Cover::Board(t), Some(dest)) = (cover, action.dest) {
             let (dest, mut band) =
                 s10_dest_arms(statics, &next, si, kind, dest, band_in, &mut hold, seams.rules_epoch);
-            // A fall back is handed the way to its goal at most, as the table does (`execute_intent`). With inches left over the
-            // walk steps past Dangerous ground at the goal, and a unit with a joined Hero ends a little off it.
+            // A fall back is handed the way to its goal across the table at most, a marker the whole band, as the table does
+            // (`execute_intent`, `_marker_reach_in`). With inches left over the walk steps past Dangerous ground at the goal.
             if kind == ADVANCE && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL) {
-                let way_in = f64::from(geom::length(geom::sub(geom::to_f32(dest), geom::centre(&next.positions[si])))) / IN2M;
-                if way_in < band && crate::menu::fall_back_goal(&next, t, statics, si, seams.rules_epoch) == Some(dest) { band = way_in; }
+                let from = geom::to_f64(geom::centre(&next.positions[si]));
+                let way_in = (dest[0] - from[0]).hypot(dest[2] - from[2]) / IN2M;
+                if way_in < band && !next.objectives.iter().any(|o| (o.pos[0] - dest[0]).hypot(o.pos[2] - dest[2]) < 0.001)
+                    && crate::menu::fall_back_goal(&next, t, statics, si, seams.rules_epoch) == Some(dest) { band = way_in; }
             }
             if !hold {
                 let rules = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };

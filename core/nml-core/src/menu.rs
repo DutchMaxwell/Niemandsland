@@ -1230,16 +1230,19 @@ pub(crate) fn regroup_menu(state: &State, unit: usize, shoot: Option<usize>) -> 
 }
 
 /// The goal of "fall back": straight away from the nearest enemy, activated or not. In range: where the gun still reaches him, so the
-/// volley after the move stays. Out of range: where the first model meets the table edge. In range is read as the search always did,
-/// centre to centre, by the longest reach among the unit's OWN guns: of two guns the longer one counts, a joined Hero's gun does not.
-/// `None`: nobody to fall back from, or no way to go. Below `PENDING_EPOCH_FALL_BACK_GOAL` a far marker; `resolve` owns the band.
+/// volley after the move stays. Out of range: where the first model meets the table edge. All ways are measured across the table, and
+/// "in range" as the shot after the move reads it (`range_gap_in`), by the longest reach among the unit's OWN guns: of two guns the
+/// longer one counts, a joined Hero's gun does not. `None`: nobody to fall back from, or no way to go.
+/// Below `PENDING_EPOCH_FALL_BACK_GOAL` a far marker; `resolve` owns the band.
 pub(crate) fn fall_back_goal(state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize, rules_epoch: u32) -> Option<[f64; 3]> {
-    let centre = geom::centre(&state.positions[unit]);
-    let away = geom::sub(centre, geom::centre(&state.positions[nearest_enemy(state, unit)?]));
-    let (gap_in, board) = (geom::length(away) as f64 / IN2M, terrain.board_in());
+    let (centre, near) = (geom::centre(&state.positions[unit]), nearest_enemy(state, unit)?);
+    let mut away = geom::sub(centre, geom::centre(&state.positions[near]));
+    let named = rule_on(rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL);
+    if named { away[1] = 0.0; }
     if geom::length(away) as f64 <= 0.001 { return None; }
     let mut step_in = RETREAT_GOAL_IN;
-    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_FALL_BACK_GOAL) {
+    if named {
+        let (gap_in, board) = (crate::sim::range_gap_in(state, &state.positions[unit], unit, near), terrain.board_in());
         let reach_in = statics[state.roster.profile[unit]].shoot.iter().map(|w| w.range as f64 + w.reach_bonus_in).fold(0.0, f64::max);
         if gap_in <= reach_in { step_in = (reach_in - gap_in - crate::sim::KITE_RANGE_MARGIN_IN).max(0.0); }
         if board.iter().all(|&b| b > 0.0) {
