@@ -404,3 +404,159 @@ fn a_conduit_above_melee_height_still_lends_its_reach() {
     units[0].spells = vec![bolt];
     assert_eq!(caster_group_pairs(&units, &st, 0, seams, None), 1);
 }
+
+fn check_preview(st: &State, units: &[UnitStatic], seams: Seams, yes: bool, short: f64) {
+    let terrain = Terrain::default();
+    let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None,
+        charge: None, no_step: true, no_defender_step: false, teleport: None }];
+    let roll = crate::activation::step_activation(units, st, "a", &terrain, seams, &t, true);
+    let dice = matches!(roll, ActStep::NeedRoll { kind: "attack", .. });
+    assert_eq!(dice, yes, "actual attack");
+    let (fires, gap, reach) = shot_preview(units, st, 0, 2, &terrain, true, seams);
+    assert_eq!(fires, dice, "preview vs dice");
+    assert!(((gap - reach).max(0.) - short).abs() < 1e-5);
+}
+
+#[test]
+fn preview_does_not_arm_the_heroes_host() {
+    for sign in [1., -1.] {
+        let (mut st, mut units, seams) = table(BASES);
+        stand(&mut st, 0, sign * 0.1 * IN2M, FRAC_PI_2, 25.);
+        stand(&mut st, 1, -sign * 0.1 * IN2M, FRAC_PI_2, 25.);
+        st.positions[1][0][2] = 0.025;
+        join(&mut st, 0, 1);
+        stand(&mut st, 2, 12. * IN2M + 0.025, 0., 25.);
+        units[1].shoot = std::mem::take(&mut units[0].shoot);
+        units[1].shoot[0].range = 12;
+        check_preview(&st, &units, seams, sign < 0., if sign > 0. { 0.1 } else { 0. });
+    }
+}
+
+#[test]
+fn preview_after_switch_uses_only_this_targets_cut() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0., FRAC_PI_2, 25.);
+    stand(&mut st, 2, 21. * IN2M + 0.025, 0., 25.);
+    for cut in [false, true, false] {
+        let def = &mut units[2].ctx;
+        def.ranged_shrouding = cut;
+        def.ranged_shroud_name = "Ranged Shrouding";
+        def.ranged_shroud_penalty_in = 6.;
+        def.ranged_shroud_floor_in = 6.;
+        check_preview(&st, &units, seams, !cut, if cut { 3. } else { 0. });
+    }
+}
+
+#[test]
+fn preview_measures_eyes_on_both_ends_of_the_lane() {
+    use sight::{SnapModel, SightAsk};
+    let small = SnapModel { r: 0.016, w_mm: -32., d_mm: 32., member: 1, ..Default::default() };
+    let tall = SnapModel { p: [-0.1, 0., 0.], r: 0.025, w_mm: -50., d_mm: 50., member: 0, ..small };
+    let other = SnapModel { p: [0.32, 0., 0.], member: 0, ..small };
+    let wall = sight::Blocker { cyl: sight::Cyl { c: [0.16, 0.], r: 0.02, y0: 0., y1: sight::height_in_for_base_mm(40.) * IN2M }, unit: 3, aircraft: false };
+    let ask = SightAsk { reach_in: 12., rules_epoch: BASES, ..Default::default() };
+    let chain = &[tall, small][..];
+    let single = &[other][..];
+    for (a,b) in [(chain, single), (single, chain)] {
+        assert!(sight::range_pair_in(a, b, &ask, &[], &[wall]).is_infinite());
+        assert!(sight::range_pair_in(a, b, &ask, &[], &[]).is_finite());
+    }
+}
+
+#[test]
+fn preview_lender_and_counter_match_tokens_spent_by_the_joined_caster() {
+    for sign in [1., -1.] {
+        for enemy in [false, true] {
+            let (mut st, mut units, mut seams) = table(BASES);
+            seams.cast_fold = true;
+            stand(&mut st, 0, sign * 0.1 * IN2M, FRAC_PI_2, 25.);
+            stand(&mut st, 1, -sign * 0.1 * IN2M, FRAC_PI_2, 25.);
+            st.positions[1][0][2] = 0.025;
+            join(&mut st, 0, 1);
+            stand(&mut st, 2, 6. * IN2M + 0.025, 0., 25.);
+            stand(&mut st, 3, 18. * IN2M + 0.025, 0., 25.);
+            st.player[3] = st.player[if enemy { 2 } else { 0 }];
+            st.owner = st.player.clone();
+            st.casts = vec![0, 1, 0, 1];
+            for i in [1, 3] {
+                units[i].is_caster = true;
+                units[i].casts_per_round = 1;
+            }
+            units[1].spells = vec![Spell { name: "bolt".into(), status: "modeled".into(), threshold: 1,
+                range_in: 12., target_count: 1, effect_kind: "damage".into(), effect_hits: 3,
+                needs_los: false, ..Default::default() }];
+            let pool = if enemy { interference_pool } else { caster_boost_pool };
+            let preview = pool(&units, &st, 0, 1, &[true; 4], seams).contains(&(3, 1));
+            cast_phase(&units, &mut st, 0, &[true; 4], seams, None);
+            assert_eq!(st.casts[1], 0, "the caster spent the price");
+            assert_eq!(preview, sign < 0.);
+            assert_eq!(preview, st.casts[3] == 0, "counter {enemy} sign {sign}");
+        }
+    }
+}
+
+#[test]
+fn preview_and_real_shot_agree_on_small_hero_behind_a_blocker() {
+    for shooting in [true, false] {
+        let (mut st, mut units, seams) = table(BASES);
+        let (host, hero, single) = if shooting { (0, 1, 2) } else { (2, 3, 0) };
+        let wall = if shooting { 3 } else { 1 };
+        let side = if shooting { 1. } else { -1. };
+        stand(&mut st, host, -0.10 * side, FRAC_PI_2, 50.);
+        stand(&mut st, hero, 0., FRAC_PI_2, 32.);
+        join(&mut st, host, hero);
+        stand(&mut st, single, side * 0.32, FRAC_PI_2, 32.);
+        stand(&mut st, wall, side * 0.16, 0., 40.);
+        units[0].shoot[0].range = 12;
+        if shooting { units[hero].shoot = std::mem::take(&mut units[0].shoot); }
+        check_preview(&st, &units, seams, false, 0.);
+        st.positions[wall][0][2] = 0.2;
+        check_preview(&st, &units, seams, true, 0.);
+    }
+}
+
+fn check_rifle_split(st: &State, units: &[UnitStatic], seams: Seams, other: usize, yes: bool) {
+    for split in [None, Some(vec![split_shot("a", "rifle", "b"), split_shot("a", "pistol", st.key(other))])] {
+        let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: split.clone(),
+            charge: None, no_step: true, no_defender_step: false, teleport: None }];
+        let (_, shots, _) = volley_shots_detail(units, st, "a", &Terrain::default(), seams, &t, true);
+        let rifle = shots.iter().any(|s| s.attacks == 4);
+        assert_eq!(rifle, yes, "actual rifle, split={}, {shots:?}", split.is_some());
+        if split.is_some() {
+            assert!(shots.iter().any(|s| s.attacks == 1), "second target {shots:?}");
+        }
+    }
+    assert_eq!(shot_preview(units, st, 0, 2, &Terrain::default(), true, seams).0, yes, "preview");
+}
+
+#[test]
+fn split_rifle_reaches_the_turned_corner() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0., FRAC_PI_2, 25.);
+    stand(&mut st, 2, 13.1 * IN2M, FRAC_PI_4, 25.);
+    stand(&mut st, 3, 5. * IN2M, 0., 25.);
+    st.positions[3][0][2] = 3. * IN2M;
+    units[0].shoot[0].range = 12;
+    units[0].shoot.push(ShootProfile { name: "pistol".into(), attacks: 1, count: 1, range: 6, ..Default::default() });
+    assert!((unit_gap_in(&st, 0, 2, BASES) - 11.91).abs() < 0.01);
+    check_rifle_split(&st, &units, seams, 3, true);
+}
+
+#[test]
+fn ordinary_and_split_preview_redirect_to_the_last_hero() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0., FRAC_PI_2, 25.);
+    stand(&mut st, 3, 21. * IN2M + 0.025, 0., 25.);
+    join(&mut st, 2, 3);
+    let def = &mut units[3].ctx;
+    def.ranged_shrouding = true;
+    def.ranged_shroud_name = "Ranged Shrouding";
+    def.ranged_shroud_penalty_in = 4.;
+    def.ranged_shroud_floor_in = 6.;
+    units[0].shoot.push(ShootProfile { name: "pistol".into(), attacks: 1, count: 1, range: 6, ..Default::default() });
+    st.player[1] = st.player[2];
+    stand(&mut st, 1, 5. * IN2M, 0., 25.);
+    st.positions[1][0][2] = 3. * IN2M;
+    check_rifle_split(&st, &units, seams, 1, false);
+    check_preview(&st, &units, seams, false, 1.);
+}
