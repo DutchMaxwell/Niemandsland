@@ -9,15 +9,35 @@ use crate::score::{control_gap_in, control_gap_memo};
 use crate::{CONTROL_EPS, OBJECTIVE_CONTROL_IN};
 
 const REACH: f64 = 76.2;
-const CORNER: f64 = 12.5 * std::f64::consts::SQRT_2;
+pub(super) const CORNER: f64 = 12.5 * std::f64::consts::SQRT_2;
 
 /// Unit 0 of player 1 alone on the table, `n` models on 25 mm bases, `files` wide, the block's centre in the middle, facing `deg`.
-fn alone(n: usize, files: u8, deg: f64) -> State {
+pub(super) fn alone(n: usize, files: u8, deg: f64) -> State {
     let mut st = facing_off(1, n, files, [0.0, 0.0], deg);
     (st.positions[1], st.regiment[1]) = (Vec::new(), None);
     (st.player, st.alive) = (vec![1, 2, 2, 1], vec![n as i64, 0, 0, 0]);
     st.radii = Rc::new(vec![vec![0.0125; 10]; 4]);
     (st.markers_meta, st.scoring) = (Default::default(), Rc::from(""));
+    st
+}
+
+/// One model on a base `w_mm` wide and `d_mm` deep; the circle is half the long side, as the table stamps it.
+pub(super) fn sized(w_mm: f64, d_mm: f64, deg: f64) -> State {
+    let mut st = alone(1, 1, deg);
+    let mut list = st.profiles.list.clone();
+    (list[0].base_w_mm, list[0].base_d_mm) = (w_mm, d_mm);
+    st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+    Rc::make_mut(&mut st.radii)[0] = vec![w_mm.max(d_mm) / 2000.0];
+    st
+}
+
+/// A Hero (unit 3) 200 mm ahead of his unit, in its block: he has no tray of his own and is turned with the block.
+pub(super) fn led() -> State {
+    let mut st = alone(2, 1, 45.0);
+    st.positions[3] = vec![st.positions[0].remove(0)];
+    st.positions[3][0] = [0.2, 0.0, 0.2];
+    (st.alive[0], st.alive[3]) = (1, 1);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![3], vec![], vec![], vec![]]), Rc::new(vec![None, None, None, Some(0)]));
     st
 }
 
@@ -35,23 +55,6 @@ type Row = (&'static str, State, [f64; 2], i64, i64);
 
 #[test]
 fn a_block_holds_a_marker_from_its_real_bases() {
-    let sized = |w_mm: f64, d_mm: f64| {
-        let mut st = alone(1, 1, 0.0);
-        let mut list = st.profiles.list.clone();
-        (list[0].base_w_mm, list[0].base_d_mm) = (w_mm, d_mm);
-        st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
-        Rc::make_mut(&mut st.radii)[0] = vec![d_mm / 2000.0];
-        st
-    };
-    // a Hero 200 mm ahead of his unit, in its block: he has no tray of his own and is turned with the block
-    let led = {
-        let mut st = alone(2, 1, 45.0);
-        st.positions[3] = vec![st.positions[0].remove(0)];
-        st.positions[3][0] = [0.2, 0.0, 0.2];
-        (st.alive[0], st.alive[3]) = (1, 1);
-        (st.attached, st.attached_to) = (Rc::new(vec![vec![3], vec![], vec![], vec![]]), Rc::new(vec![None, None, None, Some(0)]));
-        st
-    };
     let loose = { let mut st = alone(1, 1, 45.0); st.regiment[0] = None; st };
     let rows: [Row; 9] = [
         ("a turned corner at 3 inches", alone(1, 1, 45.0), [REACH + CORNER, 0.0], 1, 0),
@@ -59,9 +62,9 @@ fn a_block_holds_a_marker_from_its_real_bases() {
         ("a straight side at 3 inches", alone(1, 1, 0.0), [REACH + 12.5, 0.0], 1, 1),
         ("the same place beside a straight base as at the turned corner", alone(1, 1, 0.0), [REACH + CORNER, 0.0], 0, 0),
         ("the last rank's corner", alone(4, 1, 45.0), [-(REACH + CORNER) - 37.5 / 2.0_f64.sqrt(), -37.5 / 2.0_f64.sqrt()], 1, 0),
-        ("beside a long base", sized(25.0, 50.0), [REACH + 12.5 + 1.0, 0.0], 0, 1),
-        ("before a long base", sized(25.0, 50.0), [0.0, REACH + 25.0], 1, 1),
-        ("the corner of a Hero in the block", led, [200.0 + REACH + CORNER, 200.0], 1, 0),
+        ("beside a long base", sized(25.0, 50.0, 0.0), [REACH + 12.5 + 1.0, 0.0], 0, 1),
+        ("before a long base", sized(25.0, 50.0, 0.0), [0.0, REACH + 25.0], 1, 1),
+        ("the corner of a Hero in the block", led(), [200.0 + REACH + CORNER, 200.0], 1, 0),
         ("a loose unit keeps its round base", loose, [REACH + CORNER, 0.0], 0, 0),
     ];
     for (what, st, at, new, old) in rows {

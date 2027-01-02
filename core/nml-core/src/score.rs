@@ -365,13 +365,13 @@ fn objective_p_roles(
 /// value is `1 - dist(relic, nearest edge) / half depth` (the relic = the `secret: relic` marker,
 /// else every live marker; the best one counts), the defender's the mirror. Carried markers are
 /// measured at the carrier's base edge (R11a). `None` = not a role mission.
-fn role_term(state: &State, player: i64) -> Option<f64> {
+pub(crate) fn role_term(state: &State, player: i64) -> Option<f64> {
     let att = state.attacker;
     if (att != 1 && att != 2) || !matches!(&*state.scoring, "escort" | "extract") {
         return None;
     }
     let [table_w_in, table_d_in] = role_table_in(state, player);
-    let live: Vec<([f64; 2], f64, bool)> = (0..state.markers_meta.len())
+    let live: Vec<([f64; 2], [f64; 2], bool)> = (0..state.markers_meta.len())
         .filter_map(|i| {
             let (p, r) = crate::mission::marker_point_in(state, i)?;
             Some((p, r, state.markers_meta[i].secret.as_deref() == Some("relic")))
@@ -388,12 +388,12 @@ fn role_term(state: &State, player: i64) -> Option<f64> {
         let target = -(edge.signum() as f64);
         let defender_value = live
             .iter()
-            .map(|(p, r, _)| (1.0 - (span / 2.0 - target * p[axis] - r) / span).clamp(0.0, 1.0))
+            .map(|(p, r, _)| (1.0 - (span / 2.0 - target * p[axis] - r[axis]) / span).clamp(0.0, 1.0))
             .fold(0.0f64, f64::max);
         return Some(if attacker_side { 1.0 - defender_value } else { defender_value });
     }
-    let value_at = |p: &[f64; 2], r: f64| {
-        let gap = (table_w_in / 2.0 - p[0].abs()).min(table_d_in / 2.0 - p[1].abs()) - r;
+    let value_at = |p: &[f64; 2], r: [f64; 2]| {
+        let gap = (table_w_in / 2.0 - p[0].abs() - r[0]).min(table_d_in / 2.0 - p[1].abs() - r[1]);
         (1.0 - gap / (table_d_in / 2.0)).clamp(0.0, 1.0)
     };
     let any_relic = live.iter().any(|m| m.2);
