@@ -4673,7 +4673,7 @@ impl NmlCore {
         let placer = match int(&q["placer"]) { p if p > 0 => Some(p), _ => None };
         let epoch = int(&q["rules_epoch"]).clamp(0, u32::MAX as i64) as u32;
         let mut lay = nml_core::objectives::generate_solo_for(int(&q["seed"]), &count, &q["style"], &cells, size(0, 72.0),
-            size(1, 48.0), &ai, placer, epoch);
+            size(1, 48.0), &ai, placer, None, epoch);
         if nml_core::acts::rule_on(epoch, nml_core::acts::EPOCH_190_MISSION_MARKER_SPOTS) {
             nml_core::objectives::ground::Ground::new(&cells, &q["board"], &q["style"], size(0, 72.0), size(1, 48.0))
                 .adjust_layout(&mut lay, &ai);

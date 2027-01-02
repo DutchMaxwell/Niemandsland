@@ -3846,19 +3846,18 @@ pub(crate) mod tests {
     }
 
     /// Every INPUT of `plain_move`, changed alone, must miss; the unchanged call must hit.
-    /// RED: drop `dest` (or any other field) from `plain_memo::Args` / its `==` and the matching line fails.
+    /// RED: drop any field from `plain_memo::Args`, or from the comparison of the two states, and the matching line fails.
     #[test]
     fn plain_memo_every_single_input_change_misses() {
-        use crate::mods::LiveMod;
         let (base, t, dest, band) = memo_fixture();
         let ran = std::cell::Cell::new(0u32);
-        // A hit re-runs the work once in debug builds (the debug_assert recompute), never in release builds.
-        let hit_cost = u32::from(cfg!(debug_assertions));
+        // counted by the memo itself: a debug build works every hit out again to compare, so `ran` cannot tell a hit from a miss there
+        let hits = || crate::mv::plain_memo::stats().1;
         crate::mv::plain_memo::begin_game();
         let g = crate::mv::FAST_PLANNER_GUARD;
         memo_probe(&base, &t, 0, dest, band, true, true, g, 0, &ran);
         memo_probe(&base, &t, 0, dest, band, true, true, g, 0, &ran);
-        assert_eq!(ran.get(), 1 + hit_cost, "the identical call must be a hit");
+        assert_eq!(hits(), 1, "the identical call must be a hit");
         // arguments
         type Call<'a> = Box<dyn Fn(&std::cell::Cell<u32>) + 'a>;
         let mut args: Vec<(&str, Call)> = Vec::new();
@@ -3872,71 +3871,157 @@ pub(crate) mod tests {
         args.push(("fast_planner", Box::new(move |r| memo_probe(b, t2, 0, dest, band, true, false, g, 0, r))));
         args.push(("guard", Box::new(move |r| memo_probe(b, t2, 0, dest, band, true, true, g + 1, 0, r))));
         args.push(("rules_epoch", Box::new(move |r| memo_probe(b, t2, 0, dest, band, true, true, g, 1, r))));
+        args.push(("limits", Box::new(move |r| {
+            let _ = crate::mv::plain_memo::run(0, b, t2, 0, dest, band, true, true, g, &[6.0], || { r.set(r.get() + 1); None });
+        })));
         let t_other = memo_fixture().1;
         args.push(("terrain", Box::new(move |r| memo_probe(b, &t_other, 0, dest, band, true, true, g, 0, r))));
         for (name, call) in &args {
-            let before = ran.get();
+            let before = hits();
             call(&ran);
-            assert_eq!(ran.get(), before + 1, "argument `{name}` changed alone must miss");
+            assert_eq!(hits(), before, "argument `{name}` changed alone must miss");
             call(&ran);
-            assert_eq!(ran.get(), before + 1 + hit_cost, "argument `{name}`: its own repeat must hit");
+            assert_eq!(hits(), before + 1, "argument `{name}`: its own repeat must hit");
         }
-        // state fields
+        // state fields: every one, each changed alone. A field of `State` without a line here does not compile.
         type Edit = Box<dyn Fn(&mut State)>;
-        let edits: Vec<(&str, Edit)> = vec![
-            ("round", Box::new(|s| s.round += 1)),
-            ("rounds_total", Box::new(|s| s.rounds_total += 1)),
-            ("attacker", Box::new(|s| s.attacker = 1)),
-            ("objectives", Box::new(|s| s.objectives.push(crate::state::Objective { pos: [1.0, 0.0, 1.0], owner: 0 }))),
-            ("destroy_seq", Box::new(|s| s.destroy_seq.push(3))),
-            ("player", Box::new(|s| s.player[0] += 5)),
-            ("alive", Box::new(|s| s.alive[2] = 0)),
-            ("activated", Box::new(|s| s.activated[0] = true)),
-            ("shaken", Box::new(|s| s.shaken[0] = true)),
-            ("fatigued", Box::new(|s| s.fatigued[1] = true)),
-            ("in_cover", Box::new(|s| s.in_cover[0] = true)),
-            ("aircraft", Box::new(|s| s.aircraft[2] = true)),
-            ("dormant", Box::new(|s| s.dormant[2] = true)),
-            ("dormant_models", Box::new(|s| s.dormant_models[0] = 2)),
-            ("casts", Box::new(|s| s.casts[0] = 1)),
-            ("wound_frac", Box::new(|s| s.wound_frac[0] = 0.5)),
-            ("positions (mover)", Box::new(|s| s.positions[0][0][0] += 1e-9)),
-            ("positions (other unit)", Box::new(|s| s.positions[2][0][2] += 1e-9)),
-            ("wounds", Box::new(|s| s.wounds[0][0] = 7)),
-            ("radii", Box::new(|s| Rc::make_mut(&mut s.radii)[2][0] += 1e-9)),
-            ("mods", Box::new(|s| s.mods[0].range_in = 1.0)),
-            ("bands", Box::new(|s| s.bands[0].advance += 1.0)),
-            ("charge_probe_r", Box::new(|s| s.charge_probe_r[0] = 3.0)),
-            ("moved_round", Box::new(|s| s.moved_round[0] = 1)),
-            ("hit_and_run_round", Box::new(|s| s.hit_and_run_round[0] = 1)),
-            ("fired_round", Box::new(|s| s.fired_round[0] = 1)),
-            ("second_wind_round", Box::new(|s| s.second_wind_round = 4)),
-            ("limited_used", Box::new(|s| Rc::make_mut(&mut s.limited_used)[0].push("x".into()))),
-            ("teleport_used", Box::new(|s| s.teleport_used[0] = true)),
-            ("buffs", Box::new(|s| s.buffs[0].push(LiveMod {
+        macro_rules! every_field {
+            ($s:ident => $($field:ident: $change:expr),* $(,)?) => {{
+                let State { $($field: _),* } = &base;
+                vec![$((stringify!($field), Box::new(|$s: &mut State| $change) as Edit)),*]
+            }};
+        }
+        fn live() -> crate::mods::LiveMod {
+            crate::mods::LiveMod {
                 hit_mod: 1, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("")
-            }))),
-            ("attached", Box::new(|s| Rc::make_mut(&mut s.attached)[2].push(0))),
-            ("attached_to", Box::new(|s| Rc::make_mut(&mut s.attached_to)[2] = Some(0))),
-            ("profiles (special rule of the mover)", Box::new(|s| {
+            }
+        }
+        let mut edits: Vec<(&str, Edit)> = every_field! { s =>
+            sidestep_budget: s.sidestep_budget.used += 1,
+            roster: Rc::make_mut(&mut s.roster).keys[2].push('x'),
+            profiles: {
                 let mut list = s.profiles.list.clone();
                 list[0].special_rules.push("Flying".into());
                 s.profiles = Rc::new(Profiles { list, index: s.profiles.index.clone() });
-            })),
-            ("scoring", Box::new(|s| s.scoring = Rc::from("x"))),
-            ("vp", Box::new(|s| s.vp = Some(Rc::new(serde_json::json!(1))))),
-            ("los_pairs", Box::new(|s| s.los_pairs = Some(Rc::new(vec![true; 9])))),
-        ];
+            },
+            round: s.round += 1,
+            rounds_total: s.rounds_total += 1,
+            scoring: s.scoring = Rc::from("x"),
+            objectives: s.objectives.push(crate::state::Objective { pos: [1.0, 0.0, 1.0], owner: 0 }),
+            markers_meta: s.markers_meta.push(Default::default()),
+            destroy_seq: s.destroy_seq.push(1),
+            attacker: s.attacker += 1,
+            vp: s.vp = Some(Rc::new(serde_json::json!(1))),
+            vp_flavour: s.vp_flavour = Some(Rc::new(serde_json::json!(1))),
+            vp_memo: s.vp_memo = Some(Rc::new(serde_json::json!(1))),
+            cast_events: s.cast_events.push(Rc::new(serde_json::json!(1))),
+            player: s.player.push(1),
+            owner: s.owner.push(1),
+            alive: s.alive.push(1),
+            activated: s.activated.push(true),
+            shaken: s.shaken.push(true),
+            fatigued: s.fatigued.push(true),
+            in_cover: s.in_cover.push(true),
+            near_terrain: s.near_terrain.push(crate::state::Near { beside: true, seen: None }),
+            aircraft: s.aircraft.push(true),
+            dormant: s.dormant.push(true),
+            dormant_models: s.dormant_models.push(1),
+            dormant_wounds: s.dormant_wounds[0].push(1),
+            casts: s.casts.push(1),
+            lends: s.lends.push(1),
+            morale_bonus: s.morale_bonus.push(1),
+            ambush_arrived_round: s.ambush_arrived_round.push(1),
+            earliest_arrival_round: s.earliest_arrival_round.push(1),
+            wound_frac: s.wound_frac[0] += 0.5,
+            positions: s.positions[0][0][0] += 1e-9,
+            wounds: s.wounds[0][0] = 7,
+            radii: Rc::make_mut(&mut s.radii)[2][0] += 1e-9,
+            base_turns: Rc::make_mut(&mut s.base_turns)[2].push(0.5),
+            kits: s.kits.push(Rc::new(vec![Default::default()])),
+            kit_names: s.kit_names.push(Rc::default()),
+            command_epoch: s.command_epoch += 1,
+            cmd_bearer: s.cmd_bearer.push(None),
+            cmd_musician: s.cmd_musician.push(None),
+            caster_bearer: s.caster_bearer.push(None),
+            caster_committed: s.caster_committed.push(true),
+            model_numbers: s.model_numbers.push(Vec::new()),
+            speed_debuff: s.speed_debuff.push(Vec::new()),
+            bearers: s.bearers.push(Rc::default()),
+            carried_rules: s.carried_rules.push(Rc::default()),
+            outfits: Rc::make_mut(&mut s.outfits).push(Default::default()),
+            regiment: s.regiment.push(None),
+            walk_ranks: s.walk_ranks = Some((0, 1)),
+            walk_start: s.walk_start = 1.0.into(),
+            mods: s.mods[0].range_in = 1.0,
+            mods_base: Rc::make_mut(&mut s.mods_base[0]).range_in = 1.0,
+            attached: Rc::make_mut(&mut s.attached)[2].push(0),
+            attached_to: Rc::make_mut(&mut s.attached_to)[2] = Some(0),
+            los: s.los[0] = Some(Rc::default()),
+            sees_tab: s.sees_tab = Some(Rc::default()),
+            los_pairs: s.los_pairs = Some(Rc::new(vec![true; 9])),
+            bands: s.bands[0].advance += 1.0,
+            shroud: s.shroud[0] = Some([0.0; 2]),
+            charge_no_difficult: s.charge_no_difficult.push(true),
+            charge_probe_r: s.charge_probe_r[0] += 0.5,
+            buffs: s.buffs[0].push(live()),
+            cast_buffs: s.cast_buffs.push((0, live(), false)),
+            beat_buffs: s.beat_buffs.push((0, live(), false)),
+            beat_teleported: s.beat_teleported.push(1),
+            step_offered: s.step_offered.push((0, live(), false)),
+            lent_late: s.lent_late.push((0, live())),
+            casualty_f32: s.casualty_f32 = !s.casualty_f32,
+            vs_mark_round: s.vs_mark_round.push(1),
+            hit_and_run_round: s.hit_and_run_round.push(1),
+            fired_round: s.fired_round.push(1),
+            dash_round: s.dash_round.push(1),
+            moved_round: s.moved_round.push(1),
+            act_moved_round: s.act_moved_round.push(1),
+            delayed_action_round: s.delayed_action_round.push(1),
+            coordinate_via_round: s.coordinate_via_round.push(1),
+            reckless_rolled_round: s.reckless_rolled_round.push(1),
+            reckless_ap_round: s.reckless_ap_round.push(1),
+            reckless_backfire_round: s.reckless_backfire_round.push(1),
+            versatile_pick_round: s.versatile_pick_round.push(1),
+            versatile_pick_mode: s.versatile_pick_mode.push(1),
+            retreating_strike_round: s.retreating_strike_round.push(1),
+            mind_control_moved_round: s.mind_control_moved_round.push(1),
+            growth_markers: s.growth_markers.push(1),
+            growth_regenerative_strength: s.growth_regenerative_strength.push(1),
+            growth_round: s.growth_round.push(1),
+            growth_strike_round: s.growth_strike_round.push(1),
+            vengeance_markers: s.vengeance_markers.push(1),
+            second_wind_used: s.second_wind_used.push(true),
+            surprise_attack_used: s.surprise_attack_used.push(true),
+            reinforcement_used: s.reinforcement_used.push(true),
+            second_wind_round: s.second_wind_round += 1,
+            second_wind_uses: { Rc::make_mut(&mut s.second_wind_uses).insert(1, 1); },
+            second_wind_start: { Rc::make_mut(&mut s.second_wind_start).insert(1, 1); },
+            limited_used: Rc::make_mut(&mut s.limited_used).push(vec!["x".into()]),
+            piercing_tag_used: s.piercing_tag_used.push(true),
+            piercing_tag_markers: s.piercing_tag_markers.push(1),
+            piercing_tag_persistent: s.piercing_tag_persistent.push(true),
+            piercing_spot_markers: s.piercing_spot_markers.push(1),
+            piercing_spot_round: s.piercing_spot_round.push(1),
+            storm_used: Rc::make_mut(&mut s.storm_used).push(vec!["x".into()]),
+            feats_used: Rc::make_mut(&mut s.feats_used).push(vec!["x".into()]),
+            teleport_used: s.teleport_used.push(true),
+            spot_markers: s.spot_markers.push(1),
+            tag_markers: s.tag_markers.push(1),
+            spot_round: s.spot_round.push(1),
+            precision_used: Rc::make_mut(&mut s.precision_used).push(vec!["x".into()]),
+            spells_tried: Rc::make_mut(&mut s.spells_tried).push(vec!["x".into()]),
+        };
+        edits.push(("positions (other unit)", Box::new(|s| s.positions[2][0][2] += 1e-9)));
         for (name, edit) in &edits {
             let mut s2 = base.clone();
             edit(&mut s2);
             assert!(s2 != base, "edit `{name}` did not change the state: the test would prove nothing");
-            let before = ran.get();
+            let before = hits();
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
-            assert_eq!(ran.get(), before + 1, "state field `{name}` changed alone must miss");
+            assert_eq!(hits(), before, "state field `{name}` changed alone must miss");
             memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
-            assert_eq!(ran.get(), before + 1 + hit_cost, "state field `{name}`: its own repeat must hit");
+            assert_eq!(hits(), before + 1, "state field `{name}`: its own repeat must hit");
         }
         // 0.0 and -0.0 compare `==` but are different inputs: positions are checked by bit pattern (a unit other than the
         // mover, so the bucket hash, which only reads the mover's models, cannot hide a missing check).
@@ -3945,10 +4030,16 @@ pub(crate) mod tests {
         let mut nz = z.clone();
         nz.positions[2][0][0] = -0.0;
         assert!(z == nz, "the premise: `==` cannot tell the two zeros apart");
-        let before = ran.get();
+        let before = hits();
         memo_probe(&z, &t, 0, dest, band, true, true, g, 0, &ran);
         memo_probe(&nz, &t, 0, dest, band, true, true, g, 0, &ran);
-        assert_eq!(ran.get(), before + 2, "0.0 vs -0.0 in positions must miss");
+        assert_eq!(hits(), before, "0.0 vs -0.0 in positions must miss");
+        for (what, facing_rad, anchor) in [("the base pose", 0.0, [0.0; 3]), ("facing", -0.0, [0.0; 3]), ("anchor", 0.0, [0.0, 0.0, -0.0])] {
+            let mut s2 = base.clone();
+            s2.regiment = vec![Some(crate::state::RegimentPose { facing_rad, anchor, frontage: 5, start_models: 10 })];
+            memo_probe(&s2, &t, 0, dest, band, true, true, g, 0, &ran);
+            assert_eq!(hits(), before, "0.0 vs -0.0 in a block's {what} must miss");
+        }
         crate::mv::plain_memo::disarm();
     }
 
@@ -3976,6 +4067,58 @@ pub(crate) mod tests {
         }
         assert_eq!(n, 8);
         crate::mv::plain_memo::disarm();
+    }
+
+    /// The store has an upper bound: full it still answers, and one question more than it holds drops all of them.
+    /// Counted by the memo itself, because a debug build works every hit out again.
+    #[test]
+    fn plain_memo_never_holds_more_than_its_bound() {
+        use crate::mv::plain_memo::{disarm, one_decision, stats, MAX_ENTRIES};
+        let (state, t, dest, band) = memo_fixture();
+        let ran = std::cell::Cell::new(0u32);
+        let hits_after = |k: usize| { memo_probe(&state, &t, 0, dest, band + k as f64, true, true, 0, 0, &ran); stats().1 };
+        disarm();
+        let _kept = one_decision();
+        assert_eq!((0..MAX_ENTRIES).map(hits_after).max(), Some(0), "the premise: every question is another one");
+        assert_eq!(hits_after(0), 1, "full, the store still knows the first question");
+        assert_eq!(hits_after(MAX_ENTRIES), 1, "one question more is a new one");
+        assert_eq!(hits_after(MAX_ENTRIES), 2, "and it is kept");
+        assert_eq!(hits_after(0), 2, "the first question was dropped with the rest");
+    }
+
+    /// A board that changes is another board: every way to change one gives it a new id.
+    #[test]
+    fn a_changed_board_has_a_new_id() {
+        let mut t = Terrain::build(&PlainTerrain { containers: vec![crate::terrain::ContainerObb { c: [0.0; 2], he: [0.1; 2], yaw: 0.0 }], ..Default::default() });
+        let mut ids = vec![t.uid()];
+        t.block_containers(0.1);
+        ids.push(t.uid());
+        t.set_walls_world_m(&[[[0.0, 0.0], [0.1, 0.0]]]);
+        ids.push(t.uid());
+        t.set_bank_props(&[], &[], &[]);
+        ids.push(t.uid());
+        ids.dedup();
+        assert_eq!(ids.len(), 4, "{ids:?}");
+    }
+
+    /// One decision works a walk out once and then forgets it; inside a game-scoped memo the guard leaves everything as it was.
+    #[test]
+    fn plain_memo_keeps_a_walk_for_one_decision() {
+        use crate::mv::plain_memo::{begin_game, disarm, one_decision, stats};
+        let (state, t, dest, band) = memo_fixture();
+        let ran = std::cell::Cell::new(0u32);
+        let ask = || { memo_probe(&state, &t, 0, dest, band, true, true, 0, 0, &ran); ran.get() };
+        disarm();
+        let kept = one_decision();
+        assert_eq!((ask(), stats()), (1, (1, 0)));
+        drop(kept);
+        assert_eq!((ask(), stats()), (2, (1, 0)), "after the decision the walk is worked out anew");
+        begin_game();
+        ask();
+        drop(one_decision());
+        ask();
+        assert_eq!(stats(), (2, 1), "the game's memo outlives a decision in it");
+        disarm();
     }
 
     /// A disarmed memo (the default, and what every other caller sees) never stores or answers.

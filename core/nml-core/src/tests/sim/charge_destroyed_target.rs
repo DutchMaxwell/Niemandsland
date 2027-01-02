@@ -59,6 +59,21 @@ use super::*;
         (next.positions[0].clone(), shot.rolls.len())
     }
 
+    fn charge_with_lines(st: &State, statics: &[UnitStatic], rules_epoch: u32) -> (Vec<[f64; 3]>, usize, Vec<String>) {
+        let action = Action {
+            kind: CHARGE, unit: "a".into(), dest: Some([2.0 * IN2M, 0.0, 0.0]), shoot: None, charge: Some("b".into()),
+            patient: false, split: None, traced: None, teleport: None,
+        };
+        let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+        let mut tray = Tray::supplied(vec![]);
+        let (next, shot) = resolve_stochastic_tray_on_board(
+            statics, st, &action, &Terrain::default(), seams, &mut GodotRng::new(0), &mut tray,
+        )
+        .unwrap();
+        let lines = tray.all_lines().into_iter().map(|line| line.text).collect();
+        (next.positions[0].clone(), shot.rolls.len(), lines)
+    }
+
     fn destroy(st: &mut State, u: usize) {
         st.alive[u] = 0;
         st.positions[u] = vec![];
@@ -78,6 +93,19 @@ use super::*;
         assert_eq!((stays, dice), (st.positions[0].clone(), 0), "the charge moved or rolled against a destroyed unit");
         let (walks, _) = charge(&st, &statics, v36 - 1);
         assert_ne!(walks, st.positions[0], "below epoch 73 the old leg must stay byte-identical (it moves)");
+    }
+
+    /// The player's line for a void charge names the destroyed target and prints no distance (no `inf"`).
+    #[test]
+    fn a_void_charge_names_the_destroyed_target_without_a_distance() {
+        let (mut st, statics) = charge_line();
+        destroy(&mut st, 2);
+        destroy(&mut st, 3);
+        let (stays, rolls, lines) = charge_with_lines(&st, &statics, crate::acts::EPOCH_73_V36);
+        assert_eq!((stays, rolls), (st.positions[0].clone(), 0), "the void charge moved or rolled against a destroyed unit");
+        let want = "a's charge falls short: the target was destroyed before the fight";
+        assert!(lines.iter().any(|line| line == want), "the void charge did not name the destroyed target: {lines:?}");
+        assert!(!lines.iter().any(|line| line.contains("inf")), "the void charge printed a distance: {lines:?}");
     }
 
     /// The guard reads HOST AND HEROES: a dead host with a living joined hero is still a target, so the charge goes on.

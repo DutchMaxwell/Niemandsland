@@ -18757,12 +18757,15 @@ fn resolve_with(
         && statics[pi_r].cumbersome
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
     {
+        let mut detail = false;
         if let Some((tray, shot)) = dice.as_mut() {
             let line = format!("Cumbersome: {} moved, so it cannot shoot this activation", statics[pi_s].name);
             say_rule(tray, "cumbersome", next.player[si], || line.clone()); // the step path's lines are the tray's
-            shot.log.push(line);
+            shot.log.push(line.clone());
+            detail = tray.collecting_refusals();
+            if detail { tray.cumbersome_block = Some(line); }
         }
-        String::new()
+        if detail { shoot_key } else { String::new() }
     } else {
         shoot_key
     };
@@ -19981,7 +19984,9 @@ fn resolve_with(
             } else if let Some((tray, _)) = dice.as_mut() {
                 // The table's falls-short lines (`say_melee`): out of the engage reach, or the snap's budget spent.
                 let sname = &statics[pi_s].name;
-                say_melee(tray, next.player[si], if engage_gap_in > MELEE_ENGAGE_IN {
+                say_melee(tray, next.player[si], if charge_void {
+                    format!("{sname}'s charge falls short: the target was destroyed before the fight")
+                } else if engage_gap_in > MELEE_ENGAGE_IN {
                     format!("{sname}'s charge falls short ({engage_gap_in:.1}\")")
                 } else {
                     let gap = per_model.as_ref().map_or(engage_gap_in, |t| -t.1);
