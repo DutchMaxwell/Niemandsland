@@ -78,6 +78,14 @@ fn one_epoch_below_the_models_consolidate_up_to_three_inches() {
     assert!(said.len() == 1 && said[0].contains("consolidates up to 3\""), "{said:?}");
 }
 
+/// There the owner sets the models down one by one, and no two of them on one spot.
+#[test]
+#[should_panic(expected = "illegal post-melee position (overlap)")]
+fn one_epoch_below_no_model_is_set_down_on_its_neighbour() {
+    let next_to = before().to_world(crate::regiment::slot_offsets(&[[0.025; 2]; 10], 5)[1]);
+    after(NEW - 1, &[], Some(format!("0:{:.6},0,{:.6}", next_to[0], next_to[2])));
+}
+
 #[test]
 #[should_panic(expected = "[\"3\", \"consolidate\", \"block\"]")]
 fn the_question_says_that_a_block_steps() {
