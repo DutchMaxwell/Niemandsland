@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## Real: main.tscn, the object manager's drag, the computer's activation, the player's shot, the frames a drag sends.
 ## Seats: S = against the computer, G = the guest's table (the drag), O = the host's table (the shot).
 
+const Hand := preload("res://test/support/hand_wounds_facade.gd")
 const INCH := 0.0254
 const GUNS := {"name": "Guns", "range_in": 40, "attacks": 6, "count": 1, "rules": ["AP(4)"]}
 const FIGURES := 6
@@ -80,6 +81,16 @@ func _said() -> int:
 	return FIGURES
 
 
+## The first figure went by hand. Every wound in the volley must take a different figure.
+func _assert_losses_after_removal(line: GameUnit) -> void:
+	var wounds := 0
+	for entry: String in _t.lines:
+		if entry.begins_with("Line takes "):
+			wounds += int(entry.get_slice(" ", 2))
+	assert_int(wounds).override_failure_message(str(_t.lines)).is_greater(0)
+	assert_int(line.get_alive_count()).override_failure_message("one removed, %d wounds: %s" % [wounds, _t.lines]).is_equal(FIGURES - 1 - wounds)
+
+
 func _fallen(u: GameUnit) -> Array:
 	return range(u.models.size()).filter(func(i: int) -> bool: return not (u.models[i] as ModelInstance).is_alive)
 
@@ -91,7 +102,7 @@ func _assert_landed(line: GameUnit, how: String) -> void:
 
 
 ## With the movement limit off a player may move a unit that has activated, in the computer's activation too.
-func test_the_computers_volley_lands_on_a_unit_the_player_moves(how: String, test_parameters := [["held"], ["dropped"]]) -> void:
+func test_the_computers_volley_lands_after_a_change_by_hand(how: String, test_parameters := [["held"], ["dropped"], ["removed"], ["gone"]]) -> void:
 	GraphicsSettings.enforce_movement_limit = false
 	await _table("S")
 	var line: GameUnit = _shooter_and_line(2, 22)[1]   # out of range: the computer walks first
@@ -104,12 +115,33 @@ func test_the_computers_volley_lands_on_a_unit_the_player_moves(how: String, tes
 	var deadline := Time.get_ticks_msec() + 60000
 	while _t.count("Gunner advances") == 0 and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-	assert_bool(await _hold(line, 3.0, 4.0)).override_failure_message("the table did not lift the unit").is_true()
+	if how in ["removed", "gone"]:
+		assert_int(_t.count("Gunner advances")).is_equal(1)
+		assert_bool(done.is_empty()).is_true()
+		for m: ModelInstance in line.get_alive_models():
+			assert_bool(Hand.wheel(_t.main, m.node)["delete_model"].enabled).is_true()
+			_t.main.radial_menu_controller.radial_menu.action_selected.emit("delete_model", {"model_instance": m})
+			assert_bool(m.is_alive).is_false()
+			if how == "removed":
+				break
+		assert_int(_said()).is_equal(FIGURES)   # before the shot
+	else:
+		assert_bool(await _hold(line, 3.0, 4.0)).override_failure_message("the table did not lift the unit").is_true()
 	if how == "dropped":
 		await _let_go()
 	while done.is_empty() and Time.get_ticks_msec() < deadline:
 		SoloHarness.wound_pick(_t.main)   # the player's own choice of who falls
 		await get_tree().process_frame
+	assert_bool(done.is_empty()).is_false()
+	if how == "gone":
+		assert_int(line.get_alive_count()).is_zero()
+		assert_int(_t.count("Gunner: no volley — no target in range or sight")).override_failure_message(str(_t.lines)).is_equal(1)
+		assert_int(_t.count("Line takes")).is_zero()
+		return
+	if how == "removed":
+		_assert_landed(line, how)
+		_assert_losses_after_removal(line)
+		return
 	await _let_go()
 	_assert_landed(line, how)
 	for m: ModelInstance in line.get_alive_models():
@@ -187,7 +219,7 @@ func _scene(scene: String) -> Array:
 
 ## One activation of the computer: the board is taken, `line` is moved (or not), the core's one call.
 ## What it leaves: each figure's wounds, the marks, the log.
-func _activation(scene: String, dice: int, dx: float, dz: float) -> Dictionary:
+func _activation(scene: String, dice: int, dx: float, dz: float, remove_first := false) -> Dictionary:
 	_t.reset()
 	await _t.runner.simulate_frames(2)
 	var units := _scene(scene)
@@ -206,6 +238,8 @@ func _activation(scene: String, dice: int, dx: float, dz: float) -> Dictionary:
 		_t.main.solo_controller.last_move_paths = legs
 	elif scene.begins_with("a push"):
 		report["core_beats"] = true
+	if remove_first:
+		(line.models[0] as ModelInstance).is_alive = false
 	if dx != 0.0 or dz != 0.0:
 		_carry(line, dx, dz)
 	_t.main.seed_tray_rng(dice)
@@ -242,6 +276,20 @@ func test_the_same_figures_are_hit_wherever_the_unit_was_put(scene: String, need
 			assert_dict(got).override_failure_message("%s, dice %d, moved by %s:\n%s\nunmoved:\n%s" % [scene, dice, way, got, want]).is_equal(want)
 		seen = seen or needs.all(func(n: String) -> bool: return want["log"].any(func(l: String) -> bool: return l.contains(n)))
 	assert_bool(seen).override_failure_message("%s never happened" % [needs]).is_true()
+
+
+## With no declared target, crossing the old row still hits it after a drag alone. Removing a figure as well
+## means the five survivors count where they stand now, clear of the path.
+func test_a_crossing_strike_uses_the_new_places_only_after_a_loss() -> void:
+	await _table("A")
+	var crossed := func(l: String) -> bool: return l.contains("passes over Line")
+	var dragged := await _activation("strafing", 1, 0.0, 12.0)
+	assert_bool(dragged["log"].any(crossed)).override_failure_message(str(dragged)).is_true()
+	var lost := await _activation("strafing", 1, 0.0, 0.0, true)
+	assert_bool(lost["log"].any(crossed)).override_failure_message(str(lost)).is_true()
+	var both := await _activation("strafing", 1, 0.0, 12.0, true)
+	assert_bool(both["log"].any(crossed)).override_failure_message(str(both)).is_false()
+	assert_array(both["wounds"][1]).is_equal([0, 1, 1, 1, 1, 1])
 
 
 ## The acting unit walks on purpose, so its wounds go by the places it walked to. The computer's row walks 4.8" along itself
@@ -325,8 +373,47 @@ func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: floa
 	assert_dict(left[1]).override_failure_message("moved:\n%s\nunmoved:\n%s" % [left[1], left[0]]).is_equal(left[0])
 
 
-## A figure taken off by hand after the board was taken: the table's list is one shorter than the core's, so the numbers no
-## longer fit. The places still do, and the last figure of the row falls, as the core says.
+## A plain capture can reuse a released AI board number without inheriting its formation.
+func test_a_plain_board_reusing_the_computers_number_uses_its_own_units() -> void:
+	await _table("A")
+	var units := _shooter_and_line(2)
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var old := CoreActivation.capture(_t.main, true)
+	assert_int(old).is_not_equal(0)
+	core.release(old)
+	var extra := _t.unit("gf", 1, "Reserve", 1, 1, 16.0, 10.0)
+	_spawned([extra])
+	var h := CoreActivation.capture(_t.main)
+	assert_int(h).is_equal(old)
+	var before := CoreActivation.capture_calls
+	_t.main.seed_tray_rng(5)
+	var took := await CoreActivation.run_ai(_t.main, units[0], {"unit": units[0], "moved": false,
+		"action": AiDecision.Action.HOLD}, units[1], h)
+	core.release(h)
+	assert_bool(took).is_true()
+	assert_int(CoreActivation.capture_calls - before).is_equal(0)
+	_assert_landed(units[1], "Hold")
+
+
+## A change in the gunner's wounds counts even when every figure is still on the table.
+func test_only_a_change_of_wounds_refreshes_the_plain_shot(hurt: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("A")
+	var units := _shooter_and_line(2)
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var h := CoreActivation.capture(_t.main, true)
+	var before := CoreActivation.capture_calls
+	if hurt:
+		(units[0].models[0] as ModelInstance).wounds_current -= 1
+	_t.main.seed_tray_rng(5)
+	var took := await CoreActivation.run_ai(_t.main, units[0], {"unit": units[0], "moved": false,
+		"action": AiDecision.Action.HOLD}, units[1], h)
+	core.release(h)
+	assert_bool(took).is_true()
+	assert_int(CoreActivation.capture_calls - before).is_equal(int(hurt))
+	_assert_landed(units[1], "Hold")
+
+
+## Even on a Hold the first figure can be taken off after capture. The last still falls and no wound goes to the empty spot.
 func test_a_unit_that_lost_a_figure_by_hand_keeps_the_places_of_the_table() -> void:
 	await _table("A")
 	var units := _shooter_and_line(2)
@@ -337,7 +424,8 @@ func test_a_unit_that_lost_a_figure_by_hand_keeps_the_places_of_the_table() -> v
 	await CoreActivation.run_ai(_t.main, units[0], {"unit": units[0], "moved": false,
 		"action": AiDecision.Action.HOLD}, units[1], h)
 	core.release(h)
-	assert_array(_fallen(units[1])).override_failure_message(str(_t.lines)).is_equal([0, 5])
+	_assert_losses_after_removal(units[1])
+	assert_array(_fallen(units[1])).override_failure_message(str(_t.lines)).contains([0, 5])
 
 
 ## The player starts the medic, then moves its patient, a unit that has activated, with the movement limit off.
@@ -361,3 +449,43 @@ func test_a_heal_lands_on_a_patient_moved_after_the_start(moved: bool, test_para
 	await _t.runner.simulate_frames(20)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Mend"))).override_failure_message(str(_t.lines)).is_true()
 	assert_int(hurt.wounds_current).override_failure_message("nothing healed: %s" % [_t.lines]).is_greater(1)
+
+
+func test_a_loss_keeps_the_speed_grant_spent_on_the_walk() -> void:
+	GraphicsSettings.enforce_movement_limit = true
+	await _table("S")
+	var units := _shooter_and_line(2)
+	var gunner: GameUnit = units[0]
+	var line: GameUnit = units[1]
+	SoloHarness.record_spell_mod(_t.main, gunner, "Great Musician", {"modifier": {"advance_in": 2, "rush_in": 2}, "duration": "once"})
+	var h := CoreActivation.capture(_t.main, true)
+	var m: ModelInstance = gunner.models[0]
+	var from: Vector3 = m.node.global_position
+	m.node.global_position += Vector3(8.0 * INCH, 0, 0)
+	_t.main.solo_controller.last_move_paths = [{"model": m, "path": [from, m.node.global_position]}]
+	gunner.unit_properties["moved_round"] = _t.main.opr_army_manager.current_round
+	SoloHarness.spend_once_kind(_t.main, gunner, ["speed"])
+	(line.models[0] as ModelInstance).is_alive = false
+	_t.main.seed_tray_rng(5)
+	var ran := await CoreActivation.run_ai(_t.main, gunner, {"unit": gunner, "moved": true, "action": AiDecision.Action.ADVANCE}, line, h)
+	_t.main.solo_controller._core_node_ready().release(h)
+	assert_bool(ran).override_failure_message(str(_t.lines)).is_true()
+	_assert_losses_after_removal(line)
+
+
+func test_instinctive_uses_the_nearest_survivor_for_aim_and_volley() -> void:
+	await _table("S")
+	var gunner := _t.unit("gf", 2, "Gunner", 1, 6, -12.0, 0.0, GUNS, ["Instinctive"])
+	gunner.unit_properties["faction_folder"] = "goblin_reclaimers"
+	var far := _t.unit("gf", 1, "Far", 2, 1, -7.0, 0.0)
+	var line := _t.unit("gf", 1, "Line", FIGURES, 1, -1.0, 3.0)
+	_spawned([gunner, far, line])
+	(far.models[1] as ModelInstance).node.global_position.x = 6.0 * INCH
+	_t.main.seed_tray_rng(5)
+	var report := {"unit": gunner, "action": AiDecision.Action.HOLD, "moved": false}
+	await SoloHarness.ai_shoot_through_core(_t.main, report, true, func(board: int) -> void:
+		var before := CoreActivation.instinctive_check(_t.main.solo_controller, gunner, AiDecision.Action.HOLD,
+			PackedStringArray([far.unit_id, line.unit_id]), board)
+		assert_array(before.get("refused", {}).keys()).override_failure_message(str(before)).contains_exactly([line.unit_id])
+		(far.models[0] as ModelInstance).is_alive = false)
+	assert_int(_t.count("Line takes")).override_failure_message(str(_t.lines)).is_greater(0)

@@ -175,7 +175,7 @@ func _ai_walk_and_cast(group: GameUnit, foe: GameUnit, walk_in: float, dangerous
 		report["core_dangerous"] = dangerous
 	await _t.main._solo_ai_casts(group, report, takes)
 	await _t.main._solo_ai_core_call(group, report, null, [])
-	SoloHarness.release_ai_board(_t.main, h)
+	SoloHarness.release_ai_board(_t.main)
 	await _t.main.get_tree().process_frame
 	var lines: Array = _t.lines.filter(func(l: String) -> bool:
 		return l.begins_with("Caster Group: model ") and l.ends_with(" is the caster for the rest of the game."))
@@ -442,7 +442,7 @@ func _run_group_and_hero(faces: Array) -> Dictionary:
 	report["core_dangerous"] = 4
 	await _t.main._solo_ai_casts(group, report, takes)
 	await _t.main._solo_ai_core_call(group, report, null, [])
-	SoloHarness.release_ai_board(_t.main, h)
+	SoloHarness.release_ai_board(_t.main)
 	_unpaint_dangerous(_t.main, painted)
 	await _t.main.get_tree().process_frame
 	return {"group": group, "hero": hero, "headline": str(_t.main.combat_stage._headline)}
@@ -580,7 +580,7 @@ func _run_surprise_group_and_hero(interfere: bool) -> Dictionary:
 		await _t.main.get_tree().process_frame
 		frames += 1
 	assert_bool(done[0]).override_failure_message("the core call did not finish (frames %d): %s" % [frames, str(_t.lines)]).is_true()
-	SoloHarness.release_ai_board(_t.main, h)
+	SoloHarness.release_ai_board(_t.main)
 	await _t.main.get_tree().process_frame
 	var phases: Array = (_t.main.combat_stage._phases as Array).map(func(p: Dictionary) -> String: return str(p["title"]))
 	return {"group": group, "hero": hero, "foe": foe, "headline": str(_t.main.combat_stage._headline),

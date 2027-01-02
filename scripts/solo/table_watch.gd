@@ -54,7 +54,7 @@ static func follow(main, gu: GameUnit, charging := false) -> String:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# At rest first, the active unit's start places inside it: a figure of its own that another player holds goes back to its Start too.
 	var form: Dictionary = main.object_manager.read_at_rest(_form_now.bind(main, gu, s, core))
-	var h := int(core.capture_plain(form))
+	var h := CoreActivation.capture_plain(core, form)
 	if h == 0:
 		push_error("TableWatch.follow: %s" % core.last_error())
 		return ""

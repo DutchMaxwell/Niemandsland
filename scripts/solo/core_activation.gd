@@ -696,7 +696,7 @@ static var capture_calls := 0   # test seam: display reads must add none
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
-static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
+static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1, replay := {}) -> int:
 	capture_calls += 1
 	var sc: SoloController = main.solo_controller
 	if sc == null:
@@ -706,6 +706,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
 		core.set_human_seats(_human_sides(main))
 	var stamp := Callable()
+	var stamped := {}
 	var start := {}
 	if at_start != null:
 		var block := _ai_block(sc, at_start) if ai else {}
@@ -716,10 +717,50 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 				var row: Dictionary = plain.units[at_start.unit_id]
 				row.facing = block.before.facing
 				row.anchor = BattleSim._plain_vec3(block.before.anchor)
-	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
+			if not replay.is_empty():
+				_refresh_figures(plain, replay.form)
+			stamped["form"] = plain
+	var h := _capture_standing_on(sc, start if not replay.is_empty() or has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
-		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
+		_once_seen = {"core_id": core.get_instance_id(), "h": h, "mods": _once_sigs(main) if replay.is_empty() else replay.mods,
+			"figures": _living_figures(main), "form": stamped.get("form", last_plain)}
 	return h
+
+
+## The walk replays from the original form, including tokens and one-use speed already spent on the table.
+## Only the compact model slots, their places and sight come from the table with the walker back at the start.
+static func _refresh_figures(plain: Dictionary, original: Dictionary) -> void:
+	var live := plain.duplicate()
+	plain.clear()
+	plain.merge(original)
+	for key in ["units", "unit_order", "los_pairs"]:
+		if live.has(key):
+			plain[key] = live[key]
+	for id in plain.units:
+		if not original.units.has(id):
+			continue
+		var figures: Dictionary = plain.units[id]
+		var row: Dictionary = original.units[id].duplicate()
+		for key in ["positions", "alive", "wounds", "radii", "base_turns", "kits", "model_numbers", "speed_debuff",
+				"cmd_bearer", "cmd_musician", "caster_bearer", "carried_rules", "dormant_models", "dormant_wounds",
+				"anchor", "facing", "frontage", "charge_probe_r", "los", "in_cover"]:
+			if figures.has(key):
+				row[key] = figures[key]
+			else:
+				row.erase(key)
+		plain.units[id] = row
+
+
+## Slots count living figures in order. A drag leaves the slots and wounds alone.
+static func _living_figures(main) -> Dictionary:
+	var figures := {}
+	for gu: GameUnit in main.opr_army_manager.game_units.values():
+		var row := PackedInt64Array()
+		for m: ModelInstance in gu.get_alive_models():
+			row.append(m.get_instance_id())
+			row.append(m.wounds_current)
+		figures[gu.unit_id] = row
+	return figures
 
 
 ## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for table checks.
@@ -820,15 +861,27 @@ static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gat
 				sc._core_terrain_sig = sig
 		SoloController.core_join_units(core, state)
 	var plain := BattleSim.state_to_plain(state, true, gather, sc.movement_range)
-	if stamp.is_valid():
-		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
+	if stamp.is_valid():
+		stamp.call(plain)
 	var h := fill_casters(core, plain, state, 0)
 	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
 		last_plain = plain
+	return h
+
+
+static func _has_ai_start(core: Object, h: int) -> bool:
+	return h != 0 and h == _once_seen.get("h", 0) and core.get_instance_id() == _once_seen.core_id
+
+
+## A core can give a released number to any capture, including the temporary board for a caster pick.
+static func capture_plain(core: Object, plain: Dictionary) -> int:
+	var h := int(core.capture_plain(plain))
+	if _has_ai_start(core, h):
+		_once_seen = {}
 	return h
 
 
@@ -863,7 +916,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			continue
 		pending.append(uid)
 	if pending.is_empty() and writes.is_empty():
-		return (int(core.capture_plain(plain)) if keep else 0) if h == 0 else h
+		return (capture_plain(core, plain) if keep else 0) if h == 0 else h
 	var cap_units := {}
 	for uid in units:
 		var row: Dictionary = (units[uid] as Dictionary).duplicate(false)
@@ -878,7 +931,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 	var cap_plain := plain.duplicate(false)
 	cap_plain["units"] = cap_units
 	if h == 0:
-		h = int(core.capture_plain(cap_plain))
+		h = capture_plain(core, cap_plain)
 		if h == 0:
 			for uid in slots:
 				(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
@@ -892,7 +945,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			changed = true
 	if changed:
 		core.release(h)
-		h = int(core.capture_plain(cap_plain))
+		h = capture_plain(core, cap_plain)
 	for uid in slots:
 		(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
 	return h
@@ -3360,8 +3413,35 @@ static func dump_legacy() -> void:
 ## P4.D-14: `rest` = split fire's further groups ({target, shots}, the table's order); `target` and `shots` are the first. The core
 ## fires them from the aim (`split_aim`) and the table stages each group as its own volley. A group that is not plain, or an aim the
 ## core would pool, keeps the whole activation on the table (false before any die).
+## With `board_ready` the AI body already refreshed its board. Other callers borrow a board for one call.
 static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array = [],
-		owns_dangerous := false, rest: Array = []) -> bool:
+		owns_dangerous := false, rest: Array = [], board_ready := false) -> bool:
+	if (target == null and not owns_dangerous) or (target != null and not is_plain_target(target)) \
+			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])):
+		return false
+	# A player can remove a figure while the computer walks. Replay the walk from its start with the survivors
+	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
+	var original := _once_seen
+	var board := h if board_ready else ai_board_for(main, unit, h)
+	var borrowed := _once_seen
+	var core := _board_core
+	var took := await _run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
+	if board != h and board != 0:
+		core.release(board)
+		if is_same(_once_seen, borrowed):
+			_once_seen = original   # the caller may retry on its original handle
+	return took
+
+
+## The caller owns both handles when the answer differs.
+static func ai_board_for(main, unit: GameUnit, h: int) -> int:
+	if h == 0 or not _has_ai_start(main.solo_controller._core_node_ready(), h) or _once_seen.figures == _living_figures(main):
+		return h
+	return capture(main, true, unit, -1, _once_seen)
+
+
+static func _run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: GameUnit, h: int, shots: Array,
+		owns_dangerous: bool, rest: Array) -> bool:
 	if bool(report.get("through_refused", false)):
 		return false   # P4.D-37c: the body left the strike to the table (a crossed enemy is not a plain target)
 	var kind := int(report.get("action", -1))
@@ -3377,8 +3457,6 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var cast := not (report.get("casts", []) as Array).is_empty()
 	var cast_taken := cast and bool(report.get("cast_door", false))
 	if h == 0 or not takes_action(unit, kind, cast_taken) or not is_plain(unit) or table_rolled or (cast and not cast_taken and not paid) or _aim_ambiguous(aim) \
-			or (target == null and not owns_dangerous) or (target != null and not is_plain_target(target)) \
-			or rest.any(func(p: Dictionary) -> bool: return not is_plain_target(p["target"])) \
 			or parts.any(func(p: Dictionary) -> bool: return not CoreSlice.pair_refusals(unit, p["target"]).is_empty()):
 		return false
 	var t: Array = ai_transcript(main, unit, report, target, aim)
@@ -3444,7 +3522,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		if st["first"] and dice > 0:
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
-		if shows:   # an exchange was fought (the table's `_solo_consume_once_mods` follows a volley, never a bare Dangerous test or cast)
+		if shows and _has_ai_start(main.solo_controller._core_node_ready(), h):   # after a volley, never a bare Dangerous test or cast
 			var kept: Array = (cx.get("casts", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("name", "")))
 			for d in r.get("delta", []):   # what the core left standing after the volley is not late
 				kept.append_array((d.get("beat_buffs_left", []) as Array).map(func(b: Dictionary) -> String: return str(b.get("name", ""))))
@@ -4966,8 +5044,8 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary, move_kind: int = -1) 
 ## record it knew (`_land_buffs`), and spends them with the table's own exchange spend (`_solo_spend_once_mods`: its roles, scope, log line,
 ## wire message). Test seam: false = the old behaviour.
 static var land_late_once := true
-## The once-records the table held when handle `h` was captured: {"h": h, "mods": {unit instance id: [record signature, ...]}}.
-static var _once_seen := {"h": 0, "mods": {}}
+## The AI start form, living figures and once-records belong to one handle on one core.
+static var _once_seen := {}
 
 
 ## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).
@@ -5000,7 +5078,7 @@ static func _once_sigs(main) -> Dictionary:
 ## standing (`beat_buffs_left`: a rule the volley did not use, as a Furious Buff). The pick per unit is the rules core's
 ## (`NmlCore.late_once_ids`: the occurrence-keeping difference against the capture, the stale or zero handle); the spend stays the table's.
 static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Array, skip: Array = []) -> void:
-	if not land_late_once:
+	if not land_late_once or _once_seen.is_empty():
 		return
 	var sides: Array = [[attacker, ["attacker_own", "grant", "range"]]]
 	for t in targets:

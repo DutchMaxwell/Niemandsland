@@ -295,7 +295,7 @@ func _ten_recover(epoch: int, block: bool, dangerous: bool) -> Dictionary:
 	if block:   # the next case has a unit of the same id: it must not find this tray
 		_main.opr_army_manager.regiments.erase(att.unit_id)
 		tray.free()
-	SoloHarness.release_ai_board(_main, 0)
+	SoloHarness.release_ai_board(_main)
 	CoreActivation.reset_all(_main)   # the next case may be at another epoch
 	await get_tree().process_frame
 	return rec

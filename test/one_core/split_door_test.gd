@@ -66,7 +66,7 @@ func _entry(uname: String, size: int, rules: Array, weapons: Array) -> Dictionar
 
 
 ## One activation of `shooter` at the two targets on one path. `core` = the production door (a live capture handed to `_run_ai_shooting`).
-func _volley(shooter: Dictionary, targets: Array, seed_n: int, core: bool) -> Dictionary:
+func _volley(shooter: Dictionary, targets: Array, seed_n: int, core: bool, removal := "") -> Dictionary:
 	var att := RosterSweep.spawn(_main, shooter, RosterSweep.SEAT_SHOOTER, 0.0)
 	var foes: Array = []   # [GameUnit]; targets = [[entry, x_in, z_in]]
 	for t in targets:
@@ -81,7 +81,11 @@ func _volley(shooter: Dictionary, targets: Array, seed_n: int, core: bool) -> Di
 	var runs_before := CoreActivation.ai_runs
 	var refusals_before := CoreActivation.ai_refusals
 	CoreActivation.reset_all(_main)
-	_main._solo_core_ai_h = CoreActivation.capture(_main) if core else 0
+	if removal == "before":
+		(a.models[0] as ModelInstance).is_alive = false
+	_main._solo_core_ai_h = CoreActivation.capture(_main, not removal.is_empty()) if core else 0
+	if removal == "after":
+		(a.models[0] as ModelInstance).is_alive = false
 	await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
 	if _main._solo_core_ai_h != 0:
 		_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
@@ -116,3 +120,16 @@ func test_one_weapon_name_aimed_at_two_targets_stays_on_the_table() -> void:
 	var r := await _run(shooter, [[_entry("Grunts", 5, [], []), 10.0, -5.0], [_entry("Brute", 1, ["Tough(6)"], []), 16.0, 5.0]])
 	assert_int(int(r["core_runs"])).override_failure_message("the core took an aim it would pool").is_equal(0)
 	assert_int(int(r["core_refusals"])).is_equal(0)
+
+
+func test_a_split_volley_hits_the_same_survivors_after_a_loss_on_the_walk() -> void:
+	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
+	var shooter := _entry("Squad", 6, [], [_weapon("Gun", ["AP(4)"], 8), _weapon("Lance", ["Deadly(3)"], 2)])
+	var targets := [[_entry("Grunts", 8, [], []), 10.0, -5.0], [_entry("Brute", 1, ["Tough(6)"], []), 16.0, 5.0]]
+	var before := await _volley(shooter, targets, 5, true, "before")
+	var after := await _volley(shooter, targets, 5, true, "after")
+	assert_int(int(after.runs)).is_equal(1)
+	assert_int(int(before.state.tgt.alive)).is_equal(3)
+	assert_array(before.state_b.tgt.wounds).contains_exactly([3])
+	assert_dict(after.state).is_equal(before.state)
+	assert_dict(after.state_b).is_equal(before.state_b)

@@ -330,18 +330,19 @@ static func ai_charge(main: Node, unit: GameUnit, report: Dictionary) -> bool:
 	return took
 
 
-## one-core-cast K1: the AI body's cast slot and its one core call for an activation
-## without a volley, as `_solo_activate_one_ai_body` runs them on the body's board `h`:
-## the door's predicate, `_solo_ai_casts` (the probe, the casts-alone call or the table)
-## and `_solo_ai_core_call`. The board is released after (a recapture's too).
-## Returns {"takes", "marked", "r"}.
-static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> Dictionary:
+## Run the cast probe and finish with the volley or a casts-only call on the same board.
+static func ai_cast_slot(
+	main: Node, unit: GameUnit, report: Dictionary, h: int, shoot := false
+) -> Dictionary:
 	main._solo_core_ai_h = h
 	var takes: bool = CoreActivation.takes_ai_activation(main, unit, report)
 	await main._solo_ai_casts(unit, report, takes)
 	var out := {"takes": takes, "marked": report.has("cast_door")}
-	out["r"] = await main._solo_ai_core_call(unit, report, null, [])
-	release_ai_board(main, h)
+	if shoot:
+		await main._run_ai_shooting(report)
+	else:
+		out["r"] = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main)
 	return out
 
 
@@ -358,14 +359,11 @@ static func hit_and_run_proposal(main: Node, unit: GameUnit, inches: float) -> D
 	return answer
 
 
-## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
-## (`table_paid`), the board that replaced it.
-static func release_ai_board(main: Node, h: int) -> void:
-	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	if main._solo_core_ai_h != h and main._solo_core_ai_h != 0:
-		core.release(main._solo_core_ai_h)
-	main._solo_core_ai_h = 0
-	core.release(h)
+## A refresh already released the previous board. Only the installed one belongs to the body.
+static func release_ai_board(main: Node) -> void:
+	if main._solo_core_ai_h != 0:
+		main.solo_controller._core_node_ready().release(main._solo_core_ai_h)
+		main._solo_core_ai_h = 0
 
 
 ## Current moving chain, in the same base format as the table coherency report.
@@ -426,9 +424,7 @@ static func ai_core_activation(
 	main.object_manager.walks.over(paths)
 	if call:
 		await main._solo_ai_core_call(unit, report, target, shots)
-	if int(main._solo_core_ai_h) != 0:
-		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
-	main._solo_core_ai_h = 0
+	release_ai_board(main)
 	return {"takes": takes, "start": start}
 
 
@@ -504,9 +500,7 @@ static func press_deploy_ui_button(main: Node, label: String) -> bool:
 	return false
 
 
-## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:
-## parking, Split before the last model leaves, MP sync), as `CoreActivation.land_step`
-## parks the core's dead.
+## Park the dead, offer Split on the last loss and sync, as in CoreActivation.land_step.
 static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], pid: int) -> void:
 	await main._solo_remove_dead_models(unit, died, pid)
 
@@ -516,8 +510,7 @@ static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance, d
 	await main._solo_split_from_last_model(unit, anchor, damage >= main._solo_unit_wounds_now(unit))
 
 
-## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
-## wounds left.
+## Living models (including joined Heroes) and remaining wounds for morale.
 static func morale_snapshot(main: Node, unit: GameUnit) -> Array:
 	return [main._solo_combined_alive(unit), main._solo_unit_wounds_now(unit)]
 
@@ -529,14 +522,19 @@ static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 	main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + wounds)
 
 
-## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
-## handle, run the AI shooting body for `report`, then release the handle.
-static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true) -> void:
+## Run one volley with an optional table edit between capture and target selection.
+static func ai_shoot_through_core(
+	main: Node, report: Dictionary, capture_board := true, after_capture := Callable()
+) -> void:
 	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
+	if after_capture.is_valid():
+		after_capture.call(main._solo_core_ai_h)
+	await ai_shoot_on_board(main, report)
+	release_ai_board(main)
+
+
+static func ai_shoot_on_board(main: Node, report: Dictionary) -> void:
 	await main._run_ai_shooting(report)
-	if int(main._solo_core_ai_h) != 0:
-		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
-	main._solo_core_ai_h = 0
 
 
 ## Fire once with a fixed tray seed. The solo loop only captures a board for an eligible shooter.
@@ -866,7 +864,7 @@ static func ai_cast_and_beats(
 		report["core_beats"] = true
 	var marked := report.has("cast_door")
 	var ran: bool = await main._solo_ai_core_call(unit, report, target, shots)
-	release_ai_board(main, h)
+	release_ai_board(main)
 	return {
 		"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts
 	}

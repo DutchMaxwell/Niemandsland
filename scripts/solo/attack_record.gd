@@ -169,7 +169,7 @@ static func finish(main, seat: int, gu: GameUnit) -> void:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	core.release(CoreActivation.capture(main, true))   # the core knows this table's units and ground before it takes the board
 	var board: Variant = bytes_to_var((a["board"] as PackedByteArray).decompress_dynamic(MAX_BOARD, FileAccess.COMPRESSION_DEFLATE))
-	var h := int(core.capture_plain(board)) if board is Dictionary else 0
+	var h := CoreActivation.capture_plain(core, board) if board is Dictionary else 0
 	if h == 0:
 		push_warning("AttackRecord.finish: %s" % core.last_error())
 		return

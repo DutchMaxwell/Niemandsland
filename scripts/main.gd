@@ -3288,7 +3288,7 @@ func _solo_core_round_end() -> int:
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
 				var plain := BattleSim.state_to_plain(st)
 				AiActRecorder._stamp_gate_reads(st, plain)
-				h = int(core.capture_plain(plain))
+				h = CoreActivation.capture_plain(core, plain)
 	var r: Dictionary = core.round_end(h, words) if core != null and h != 0 else {}
 	if core != null and h != 0:
 		core.release(h)
@@ -7371,6 +7371,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var order: Array = []
 	var unshootable: Dictionary = {}   # P4.D-13c: target unit_id -> true, one line each
 	# Instinctive: the core says once which enemies this volley may not aim at, or it refuses the whole of it.
+	_solo_ai_board_for(unit, report)
 	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
 		_side_units_for_slot(solo_controller.human_slot).map(func(h) -> String: return h.unit_id)),
 		0 if report.get("table_paid", false) else _solo_core_ai_h).get("refused", {})   # the board the core judges on; paid: rebuilt
@@ -7414,7 +7415,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var reported := func(entry: Dictionary) -> void: limited_notices.erase(entry.get("text", ""))
 	if not limited_notices.is_empty():
 		battle_log.entry_added.connect(reported)
-	var resolved := await _solo_ai_core_call(unit, report, parts[0]["target"], parts[0]["shots"], parts.slice(1))
+	var why: PackedStringArray = []
+	var resolved := await _solo_ai_core_call(unit, report, parts[0]["target"], parts[0]["shots"], parts.slice(1), why)
 	if is_instance_valid(battle_log) and battle_log.entry_added.is_connected(reported):
 		battle_log.entry_added.disconnect(reported)
 		_solo_log_limited_spent(limited_notices)
@@ -7429,9 +7431,6 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
 		_record_verb_volley(report, [])
 		return
-	var why: PackedStringArray = []   # P4.D-3 census: why this volley stays on the table beyond the units' own rules
-	if _solo_core_ai_h == 0:
-		why.append("no_handle")
 	if order.size() > 1:
 		why.append("split")
 	# The GDScript table no longer resolves volleys: a volley the rules core cannot resolve is held with one battle-log line naming
@@ -7501,6 +7500,24 @@ func _solo_flush_volley_note(report: Dictionary) -> void:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
+## Keep one board for the cast probe, aim and shot, even if a figure was removed during the walk.
+## After separate casts or beats the volley needs their results, so only then take a fresh board.
+func _solo_ai_board_for(unit: GameUnit, report: Dictionary, target: GameUnit = null) -> int:
+	var paid := CoreActivation.recapture_due(self, unit, report, target)
+	if report.get("table_paid", false) and not paid:
+		return _solo_core_ai_h
+	var board := CoreActivation.capture(self, true, unit) if paid else CoreActivation.ai_board_for(self, unit, _solo_core_ai_h)
+	if board == 0:
+		# Keep the original handle. It cannot resolve a volley whose casts were paid separately.
+		return 0 if paid else _solo_core_ai_h
+	if board != _solo_core_ai_h:
+		solo_controller._core_node_ready().release(_solo_core_ai_h)
+		_solo_core_ai_h = board
+	if paid:
+		report["core_paid"] = true
+	return board
+
+
 ## One-core cast door (CC-13a, one-core-cast K1): the AI body's cast slot. With the activation taken, a dry probe asks the core first
 ## (before any die): taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley);
 ## refused -> the table pays the Dangerous test the body left to the core and from here on the activation's pre-volley part
@@ -7513,6 +7530,7 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 	CoreActivation.cast_seen += 1
 	_solo_ai_cast_pools(report)
 	if core_takes:
+		_solo_ai_board_for(unit, report)
 		if CoreActivation.probe_casts(self, unit, report):
 			CoreActivation.cast_taken += 1
 			report["cast_door"] = true
@@ -7575,15 +7593,14 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 ## test the body left to the core (`report["core_dangerous"]` = its dice, an end morale from its wounds included). True =
 ## the core took the activation. Anything else (no board, a refused call) leaves the table to resolve the volley, and
 ## pays an owed test first, on the table, so a refusal costs nothing but the old order.
-func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
+func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = [], why: PackedStringArray = []) -> bool:
 	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
 		or report.has("core_surprise") or report.has("core_turn")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
-	if CoreActivation.recapture_due(self, unit, report, target):   # D-PAR3 15b: the board with the table's casts and beats on it
-		solo_controller._core_node_ready().release(_solo_core_ai_h)
-		_solo_core_ai_h = CoreActivation.capture(self, true, unit)
-		report["core_paid"] = true
-	if _solo_core_ai_h != 0 and (target != null or owed) \
-			and await CoreActivation.run_ai(self, unit, report, target, _solo_core_ai_h, shots, owed, rest):
+	var board := _solo_ai_board_for(unit, report, target)
+	if board == 0:
+		why.append("no_handle")   # a failed paid capture can leave the old board installed for cleanup
+	elif (target != null or owed) \
+			and await CoreActivation.run_ai(self, unit, report, target, board, shots, owed, rest, true):
 		if report.erase("core_dangerous"):
 			report["core_took_dangerous"] = true
 		report.erase("core_through")
@@ -8227,10 +8244,10 @@ func _solo_core_expire_round_buffs() -> Dictionary:
 		push_error("one core: NmlCore unavailable for round spell expiry")
 		return {}
 	core.set_repo_root(CoreAssets.root())
-	var h: int = int(core.capture_plain({
+	var h := CoreActivation.capture_plain(core, {
 		"round": opr_army_manager.current_round if opr_army_manager != null else 1,
 		"units": units,
-	}))
+	})
 	if h <= 0:
 		push_error("one core: round spell expiry capture refused (%s)" % str(core.last_error()))
 		return {}
@@ -11147,7 +11164,7 @@ func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
 				var plain := BattleSim.state_to_plain(st)
 				AiActRecorder._stamp_gate_reads(st, plain)
-				h = int(core.capture_plain(plain))
+				h = CoreActivation.capture_plain(core, plain)
 	for pair in temp_nodes:
 		(pair[0] as ModelInstance).node = null
 		remove_child(pair[1] as Node)

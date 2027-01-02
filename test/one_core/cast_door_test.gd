@@ -169,8 +169,10 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 				"max": caster.models.size(), "reach": float(RIFLE["range_in"]), "profile": pr})
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = maxi(1 if shoot else 3, int(spell["threshold"]))   # a spare token would feed the core's modelled spell rider on the volley (#3110, pending epoch 93)
-	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
+	var h := CoreActivation.capture(_main, bool(opts.get("remove_first", false)))   # the tokens BEFORE the plan's spend: the core pays them itself
 	caster.spend_caster_points(int(spell["threshold"]))   # the planner pays the attempt at plan time
+	if bool(opts.get("remove_first", false)):
+		(foe.models[0] as ModelInstance).is_alive = false
 	if bool(opts.get("rush", false)):
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
@@ -201,6 +203,10 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		if dangerous > 0:
 			report["dangerous_dice"] = dangerous
 		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
+		var fail_recapture := bool(opts.get("fail_recapture", false))
+		if fail_recapture:
+			takes = false
+			report["table_paid"] = true
 		out_takes = takes
 		if dangerous > 0 and takes:
 			report["core_dangerous"] = dangerous   # the body's deferral: the core's one call pays it
@@ -211,9 +217,28 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 			_main.dice_roller_control = null   # the casts' guard holds the list (`no_roller`); the Dangerous test above was rolled
 		await _main._solo_ai_casts(caster, report, takes)
 		_main.dice_roller_control = roller
-		await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
+		if fail_recapture:
+			report["unit"] = caster
+			var sc: SoloController = _main.solo_controller
+			var manager := sc.army_manager
+			sc.ai_slot = 1
+			sc.human_slot = 2
+			sc.army_manager = null   # the paid cast ran, but the next capture must return zero
+			await SoloHarness.ai_shoot_on_board(_main, report)
+			sc.army_manager = manager
+			sc.ai_slot = 2
+			sc.human_slot = 1
+			assert_bool(report.has("volley_fired")).is_false()
+			assert_int(_main._solo_core_ai_h).is_equal(h)
+		else:
+			await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
 		out_marked = report.has("cast_door")
-		SoloHarness.release_ai_board(_main, h)   # a recapture (`table_paid`) replaced the body's board: both go
+		var core: Object = _main.solo_controller._core_node_ready()
+		if opts.get("no_board", false):
+			core.release(h)   # this fixture never installed its capture
+		else:
+			SoloHarness.release_ai_board(_main)
+		assert_str(str(core.last_error())).not_contains("is not live")
 	CoreShadow.tapping = false
 	_main.battle_log.entry_added.disconnect(tap)
 	(AiActRecorder._stream as FileAccess).close()
@@ -742,6 +767,15 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 
 
+func test_a_paid_cast_with_a_failed_recapture_holds_the_volley_and_names_the_reason() -> void:
+	var before := int(CoreActivation.legacy.get("held", {}).get("no_handle", 0))
+	var body := await _run(TERROR_SEEKER, 5, "body", {"shoot": true, "fail_recapture": true})
+	assert_int(body.sub_taken).is_equal(1)
+	assert_int(body.core_ran).is_zero()
+	assert_str(str(body.lines)).contains("no_handle")
+	assert_int(int(CoreActivation.legacy.get("held", {}).get("no_handle", 0))).is_equal(before + 1)
+
+
 ## one-core-cast C1: a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
 ## probe refuses the casts, so the body pays the test and the cast is held (one-core-cast DOOR) - and the volley is still the core's:
 ## `_solo_ai_casts` marks the report `table_paid`, the one call recaptures the board and throws the volley's hit die.
@@ -846,8 +880,7 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	CoreActivation.note_cast_not_asked(_main, mender, report)   # a Precision Tag carrier: the slice refuses it first
 	_refuse_utility_buff(false)
 	CoreActivation.note_cast_not_asked(_main, plain, {"action": AiDecision.Action.CHARGE, "casts": [{}]})
-	_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
-	_main._solo_core_ai_h = 0
+	SoloHarness.release_ai_board(_main)
 	assert_dict(CoreActivation.cast_not_asked).is_equal({"no_handle": 1, "unit:unit_rule:Precision Tag": 1, "action:%d" % AiDecision.Action.CHARGE: 1})
 
 
@@ -951,8 +984,7 @@ func _run_note(seed: int) -> Array:
 	assert_bool(report.has("cast_door")).override_failure_message("the probe did not take the activation: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
 	await _main._run_ai_shooting(report)
 	assert_bool(report.has("volley_note")).override_failure_message("the held note outlived the call").is_false()
-	_main._solo_core_ai_h = 0
-	_main.solo_controller._core_node_ready().release(h)
+	SoloHarness.release_ai_board(_main)
 	_main.battle_log.entry_added.disconnect(tap)
 	_main.solo_controller.ai_slot = 2
 	_main.solo_controller.human_slot = 1
@@ -1417,3 +1449,49 @@ func test_a_table_replaced_before_the_first_die_writes_no_held_line(timeout := 3
 	var opened: Array = (calls.slice(at_load[0]) if at_load[0] >= 0 else []).filter(func(c: Variant) -> bool:
 		return str(c).begins_with("begin ") or str(c).begins_with("phase "))
 	assert_array(opened).override_failure_message("the replaced table got another stage card: %s" % str(calls)).is_empty()
+
+
+func test_a_loss_keeps_one_token_for_the_planned_cast_before_shooting() -> void:
+	var door := await _run(TERRIFYING_FURY, 5, "run_ai", {"faction": "daemons_of_war", "shoot": true, "remove_first": true})
+	assert_int(int(door["tokens"])).is_zero()
+	assert_int(int(door["core_ran"])).is_equal(1)
+	assert_bool((door["rolls"] as Array).any(func(r: String) -> bool:
+		return r.contains("|attack|") and not r.begins_with("cast|"))).is_true()
+
+
+func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot() -> void:
+	var strict := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "bz", "name": "Rifles", "models": 3,
+		"rules": [], "z_step_in": 1.3}, true), RIFLE.merged({"count": 3}, true))
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"faction_folder": "daemons_of_war", "rules": ["Hero", "Caster"]}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE.merged({"x_in": 16.0}, true), {})
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.casts_current = 1
+	var cast := {"caster": hero, "caster_unit": host, "name": "Terrifying Fury", "spell": TERRIFYING_FURY, "targets": [foe],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Shaman)", "interference_open": false,
+		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"unit": host, "action": AiDecision.Action.ADVANCE, "moved": true, "target": foe, "casts": [cast]}
+	SoloHarness.record_spell_mod(_main, host, "Great Musician", {"modifier": {"advance_in": 2, "rush_in": 2}, "duration": "once"})
+	var h := CoreActivation.capture(_main, true)
+	hero.spend_caster_points(1)
+	for model: ModelInstance in host.models + hero.models:
+		var start: Vector3 = model.node.global_position
+		model.node.global_position += Vector3(8.0 * 0.0254, 0, 0)
+		_main.solo_controller.last_move_paths.append({"model": model, "path": [start, model.node.global_position]})
+	(host.models[0] as ModelInstance).is_alive = false
+	(host.models[2] as ModelInstance).is_alive = false
+	for member: GameUnit in [host, hero]:
+		member.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+		member.unit_properties["act_moved_round"] = _main.opr_army_manager.current_round
+	SoloHarness.spend_once_kind(_main, host, ["speed"])
+	_main.seed_tray_rng(5)
+	var runs_before := CoreActivation.ai_runs
+	var result := await SoloHarness.ai_cast_slot(_main, host, report, h, true)
+	GraphicsSettings.enforce_movement_limit = strict
+	assert_bool(result.marked).is_true()
+	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_zero()
+	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
+	assert_bool(bool(report.get("volley_fired", false))).is_true()
