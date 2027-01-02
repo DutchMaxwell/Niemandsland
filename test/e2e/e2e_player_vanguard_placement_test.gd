@@ -389,3 +389,36 @@ func test_a_spot_from_before_the_sides_does_not_count(seat: String, test_paramet
 	assert_str(_text()).override_failure_message(_text()).contains("⚠ Raiders stands ").contains("from P1's table edge")
 	if seat == "O":
 		assert_array(_told(u).filter(func(row: Array) -> bool: return row[0] == null)).is_equal([[null, 0], [null, 0]])
+
+
+## Co-op, a partner's Scout: the partner beside it is no enemy, the computer's unit is. The Scout stage's band marks the same.
+func test_in_coop_a_partners_scout_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	u.unit_properties["special_rules"] = ["Scout"]
+	_t.main._solo_deploy_fsm.erase("phases")
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 26.0)
+	_put(u, 0.0, 19.0)
+	assert_str(_t.main.table_deploy_break(u)).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 5.0, 26.0)
+	assert_str(_t.main.table_deploy_break(u)).contains("from Enemy — Scouts deploy over")
+	_t.main._solo_deploy_fsm["phase"] = "scout"
+	_t.main.solo_controller.human_slot = 2
+	_t.main.sync_scout_phase_overlay()
+	var marked: Array = _t.main.terrain_overlay._scout_overlay_state.get("_raw_shapes", [])
+	assert_int(marked.size()).override_failure_message("the band marks the computer's one model").is_equal(1)
+
+
+## Co-op, a partner's Vanguard placement: the same two units, the same answer.
+func test_in_coop_a_partners_vanguard_unit_is_kept_from_the_computer_and_not_from_the_partner(timeout := 120000) -> void:
+	var u := await _room(true)
+	var partner := _t.unit("gff", 1, "Partner", 1, 3, 0.0, 0.0)
+	_put(partner, 0.0, 28.0)
+	_drop(u, 0.0, 12.0)
+	_drop(u, 0.0, 19.0)
+	assert_str(_t.toast_text()).override_failure_message("beside the partner").not_contains("from Partner")
+	var enemy := _t.unit("gff", 3, "Enemy", 1, 3, 0.0, 0.0)
+	_put(enemy, 4.0, 26.0)
+	_drop(u, 0.1, 19.0)
+	assert_str(_t.toast_text()).contains("\" from Enemy — Vanguard keeps it over 9\"")
