@@ -103,3 +103,25 @@ fn a_hero_without_his_block_stays_round() {
     assert!(matches!(shapes(&st, 3), crate::regiment::Shapes::Discs(_)));
     assert!(gap_in(&st, 0, 3).is_some() && units_gap_in(&st, 0, 3).is_some());
 }
+
+/// A pair that is too far off is not measured: the least gap and the overlap of two groups are those of every pair, to the last digit.
+#[test]
+fn what_is_not_measured_changes_no_answer() {
+    let mut st = led(duel("aofr", 0.0, 8.0, 180.0), 1, 4);
+    st.command_epoch = NEW;
+    let mut state = 20_270_102_u64;
+    let mut roll = || { state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (state >> 33) as f64 / f64::from(1_u32 << 31) };
+    let (mut touching, mut apart) = (0, 0);
+    for _ in 0..4000 {
+        let c = [(roll() - 0.5) * 0.3, (roll() - 0.5) * 0.3];
+        let own: Vec<Obb> = (0..3).map(|k| Obb { c: [c[0] + 0.05 * f64::from(k), c[1]], he: [0.0125, 0.0125 + 0.025 * roll()], yaw: 6.3 * roll(), kind: crate::terrain::NONE, slabs: Vec::new() }).collect();
+        for v in [1, 3] {
+            let crate::regiment::Shapes::Bases(theirs) = shapes(&st, v) else { panic!("unit {v} stands on real bases") };
+            let every = own.iter().flat_map(|a| theirs.iter().map(move |b| crate::regiment::obb_gap_m(a, b))).fold(f64::INFINITY, f64::min);
+            let on = own.iter().any(|a| theirs.iter().any(|b| crate::regiment::obbs_overlap(a, b, 0.0005)));
+            assert_eq!((rects_gap_m(&own, &st, v).to_bits(), rects_hit(&own, &st, v, 0.0005)), (every.to_bits(), on), "unit {v}: {own:?}");
+            if on { touching += 1 } else { apart += 1 }
+        }
+    }
+    assert!(touching > 500 && apart > 500, "both answers are asked: {touching} and {apart}");
+}

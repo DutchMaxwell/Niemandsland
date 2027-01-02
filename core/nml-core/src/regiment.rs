@@ -61,6 +61,9 @@ pub struct Block {
     pub half_extents: [f64; 2],
 }
 
+/// Our slack (metres) for the last digits of a comparison; no measure reads it.
+const ROUNDING_M: f64 = 1e-9;
+
 /// The AoF: Regiments game system key (`Profile::game_system`).
 pub(crate) const REGIMENTS: &str = "aofr";
 
@@ -562,7 +565,7 @@ pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
 pub fn gap_in(state: &State, u: usize, v: usize) -> Option<f64> {
     let m = match (shapes(state, u), shapes(state, v)) {
         (Shapes::Discs(_), Shapes::Discs(_)) => return None,
-        (Shapes::Bases(a), Shapes::Bases(b)) => a.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y))).fold(f64::INFINITY, f64::min),
+        (Shapes::Bases(a), Shapes::Bases(b)) => least_gap_m(&a, &b),
         (Shapes::Bases(a), Shapes::Discs(d)) | (Shapes::Discs(d), Shapes::Bases(a)) =>
             a.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r))).fold(f64::INFINITY, f64::min),
     };
@@ -584,17 +587,28 @@ pub fn overlaps(state: &State, u: usize, v: usize, tol_m: f64) -> Option<bool> {
 /// The closest-point gap (metres) from the rectangles `rects` to unit `v`'s models: its block bases, else its round
 /// bases. Infinite for a unit with no model on the table.
 pub(crate) fn rects_gap_m(rects: &[Obb], state: &State, v: usize) -> f64 {
-    let min = |it: &mut dyn Iterator<Item = f64>| it.fold(f64::INFINITY, f64::min);
     match shapes(state, v) {
-        Shapes::Bases(b) => min(&mut rects.iter().flat_map(|x| b.iter().map(move |y| obb_gap_m(x, y)))),
-        Shapes::Discs(d) => min(&mut rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r)))),
+        Shapes::Bases(b) => least_gap_m(rects, &b),
+        Shapes::Discs(d) => rects.iter().flat_map(|x| d.iter().map(move |&(c, r)| obb_disc_gap_m(x, c, r))).fold(f64::INFINITY, f64::min),
     }
+}
+
+/// The least `obb_gap_m` of a pair; one whose circles stand further apart than the least so far is not measured.
+fn least_gap_m(a: &[Obb], b: &[Obb]) -> f64 {
+    a.iter().flat_map(|x| b.iter().map(move |y| (x, y)))
+        .fold(f64::INFINITY, |least, (x, y)| if circles_apart_m(x, y) < least + ROUNDING_M { least.min(obb_gap_m(x, y)) } else { least })
+}
+
+/// The gap (metres) between the circles round two rectangles: the rectangles are never nearer. Negative where the circles overlap.
+fn circles_apart_m(a: &Obb, b: &Obb) -> f64 {
+    let long = |v: [f64; 2]| (v[0] * v[0] + v[1] * v[1]).sqrt();
+    long([b.c[0] - a.c[0], b.c[1] - a.c[1]]) - long(a.he) - long(b.he)
 }
 
 /// Whether one of `rects` overlaps a model of unit `v` by more than `tol_m` metres (touching is no overlap).
 pub(crate) fn rects_hit(rects: &[Obb], state: &State, v: usize, tol_m: f64) -> bool {
     match shapes(state, v) {
-        Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| obbs_overlap(x, y, tol_m))),
+        Shapes::Bases(b) => rects.iter().any(|x| b.iter().any(|y| circles_apart_m(x, y) < ROUNDING_M && obbs_overlap(x, y, tol_m))),
         Shapes::Discs(d) => rects.iter().any(|x| d.iter().any(|&(c, r)| obb_disc_gap_m(x, c, 0.0) < r - tol_m)),
     }
 }
