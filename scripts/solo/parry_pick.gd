@@ -34,7 +34,7 @@ static func ask(main: Node, attacker: String, parry: Dictionary, live: Dictionar
 			return ""
 		live["card"] = null
 		await PromptCard.next_frame(main)
-		if bool(live.get("over", false)):
+		if not main.is_inside_tree() or bool(live.get("over", false)):
 			return ""
 	return "%s@%s" % [",".join(counts.map(func(n: Variant) -> String: return str(int(n)))), mark]
 

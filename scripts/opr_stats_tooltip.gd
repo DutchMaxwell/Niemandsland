@@ -179,7 +179,7 @@ func _reveal() -> void:
 	var gen := _reveal_gen
 	await PromptCard.next_frame(self)
 	await PromptCard.next_frame(self)
-	if gen != _reveal_gen or not visible:
+	if not is_inside_tree() or gen != _reveal_gen or not visible:
 		return
 	reset_size()
 	_update_position()

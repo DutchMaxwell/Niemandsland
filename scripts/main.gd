@@ -9939,8 +9939,10 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
-	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
+	while is_inside_tree() and _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
 		await PromptCard.next_frame(self)
+	if not is_inside_tree():
+		return
 	var withdrawn: bool = _solo_owner_withdrawn.has(key) or _solo_owner_withdrawn.has(ActivationJournal.request_key(str(rq.get("rs", "")), req))
 	if req > 0 and (_solo_owner_open.has(key) or withdrawn):
 		return   # a duplicate must not open a second card, nor a late copy one that was cancelled
@@ -14454,9 +14456,9 @@ func _solo_await_resolution_idle(what: String) -> void:
 	if not _solo_resolution_pending():
 		return
 	var deadline: int = Time.get_ticks_msec() + SOLO_RESOLUTION_WAIT_MS
-	while _solo_resolution_pending() and Time.get_ticks_msec() < deadline:
+	while is_inside_tree() and _solo_resolution_pending() and Time.get_ticks_msec() < deadline:
 		await PromptCard.next_frame(self)
-	if _solo_resolution_pending() and battle_log != null:
+	if is_inside_tree() and _solo_resolution_pending() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"%s: the open resolution did not finish within %ds — asking now" % [
 				what, SOLO_RESOLUTION_WAIT_MS / 1000], false)
@@ -14470,7 +14472,7 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# Finish the volley, including its answer, before offering placement.
 	var generation := _ambush_generation
 	await _solo_await_resolution_idle("Ambush arrival")
-	if generation != _ambush_generation:
+	if not is_inside_tree() or generation != _ambush_generation:
 		return []
 	var distance := func(unit: GameUnit) -> String:
 		return ">%d\"" % roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
@@ -16146,7 +16148,7 @@ func _sync_room_rules_card() -> void:
 	_room_rules_card_gen += 1
 	var gen := _room_rules_card_gen
 	await PromptCard.uncovered(self)
-	if gen != _room_rules_card_gen or not _room_rules_card_should_stand():
+	if not is_inside_tree() or gen != _room_rules_card_gen or not _room_rules_card_should_stand():
 		return
 	if _room_rules_card != null and is_instance_valid(_room_rules_card) and not _room_rules_card.is_queued_for_deletion():
 		_room_rules_card.set_text(body)
@@ -17542,7 +17544,7 @@ func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictio
 	# the newest roll sometimes lands just below the fold (the reported "not live-scrolled" case).
 	await PromptCard.next_frame(self)
 	await PromptCard.next_frame(self)
-	if is_instance_valid(_dice_log_scroll):
+	if is_inside_tree() and is_instance_valid(_dice_log_scroll):
 		_dice_log_scroll.scroll_vertical = int(_dice_log_scroll.get_v_scroll_bar().max_value)
 
 
@@ -18153,7 +18155,7 @@ func _ask_rules_start_question() -> void:
 	_rules_start_gen += 1
 	var gen := _rules_start_gen
 	await PromptCard.uncovered(self)
-	if gen != _rules_start_gen:
+	if not is_inside_tree() or gen != _rules_start_gen:
 		return   # a newer question or a load has overtaken this waiter
 	if not _rules_start_can_be_agreed():   # the room changed while it waited
 		if network_manager.connected_peers.is_empty():
@@ -18438,7 +18440,7 @@ func _add_chat_entry(peer_id: int, text: String) -> void:
 
 	_chat_log_vbox.add_child(row)
 	await PromptCard.next_frame(self)
-	if is_instance_valid(_chat_log_scroll):
+	if is_inside_tree() and is_instance_valid(_chat_log_scroll):
 		_chat_log_scroll.scroll_vertical = int(_chat_log_scroll.get_v_scroll_bar().max_value)
 
 

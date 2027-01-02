@@ -46,25 +46,22 @@ var _title_label: Label
 var _text_label: Label
 
 
-## A detached host can return. Only destruction ends the wait.
+## A scene change detaches the table before freeing it. Its loops need one more tick to unwind.
 static func next_frame(host: Node) -> Signal:
 	var wait := AnswerWait.new()
-	_deliver(host, wait, null, true)
+	_tick(host, wait)
 	return wait.done
 
 
-static func _deliver(host, wait: AnswerWait, value: Variant, next_tick := false) -> void:
-	while is_instance_valid(host) and (next_tick or not host.is_queued_for_deletion()):
-		if not next_tick and host.is_inside_tree():
-			wait.done.emit(value)
-			return
-		await (Engine.get_main_loop() as SceneTree).process_frame
-		next_tick = false
+static func _tick(host: Node, wait: AnswerWait) -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	if is_instance_valid(host) and not host.is_queued_for_deletion():
+		wait.done.emit(null)
 
 
 ## Returns once no window of the group `COVERING` is up: at once when none is.
 static func uncovered(host: Node) -> void:
-	while host.get_tree().get_nodes_in_group(COVERING).any(_is_up):
+	while host.is_inside_tree() and host.get_tree().get_nodes_in_group(COVERING).any(_is_up):
 		await next_frame(host)
 
 
@@ -229,30 +226,43 @@ func set_text(text: String) -> void:
 		_text_label.text = text
 
 
-## A root-level card follows the dialog that asked it. Other cards belong to their parent.
+## A table question ends on scene exit. Only an explicit menu or dialog can wait for reattachment.
 func answer(unanswered: Variant = false, cut := Callable(), host: Node = null) -> Signal:
 	var wait := AnswerWait.new()
-	_watch_answer(self, wait, unanswered, cut, host if host != null else get_parent())
+	_watch_answer(self, wait, unanswered, cut, host)
 	return wait.done
 
 
 static func _watch_answer(card: PromptCard, wait: AnswerWait, unanswered: Variant,
 		cut: Callable, host: Node) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
+	var hosted := host != null
 	await tree.process_frame
-	while is_instance_valid(host) and is_instance_valid(card) and card._outcome.is_empty() \
-			and (not host.is_inside_tree() or (card.is_inside_tree() and not (cut.is_valid() and cut.call()))):
+	while is_instance_valid(card):
+		if hosted and (not is_instance_valid(host) or host.is_queued_for_deletion()):
+			card.queue_free()
+			return
+		if not hosted or host.is_inside_tree():
+			if not card.is_inside_tree() or not card._outcome.is_empty() or (cut.is_valid() and cut.call()):
+				break
 		await tree.process_frame
 	if not is_instance_valid(card):
 		return   # Loading a table can retire the question even after a click.
-	var result: Variant = unanswered if card._outcome.is_empty() else card._outcome[0]
-	if is_instance_valid(card) and card.animate and card.is_inside_tree() and not UiMotion.reduced():
+	var result: Variant = unanswered if not card.is_inside_tree() or card._outcome.is_empty() else card._outcome[0]
+	if card.animate and card.is_inside_tree() and not UiMotion.reduced():
 		var tween := card._fade(false)
-		while is_instance_valid(host) and is_instance_valid(card) and tween != null and tween.is_valid() and tween.is_running():
+		while is_instance_valid(card) and card.is_inside_tree() and tween != null and tween.is_valid() and tween.is_running():
 			await tree.process_frame
 	if is_instance_valid(card):
 		card.queue_free()
-	_deliver(host, wait, result)
+	# A menu can also leave during the fade.
+	while hosted:
+		if not is_instance_valid(host) or host.is_queued_for_deletion():
+			return
+		if host.is_inside_tree():
+			break
+		await tree.process_frame
+	wait.done.emit(result)
 
 
 ## The scrim and the card come in (`opening`) or go out: alpha and a 0.98 -> 1 scale, cubic.

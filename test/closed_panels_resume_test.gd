@@ -33,10 +33,8 @@ func _close_on_next_frame(node: Node) -> void:
 	get_tree().process_frame.connect(func() -> void: node.free(), CONNECT_ONE_SHOT)
 
 
-## Start the wait without awaiting it here, so it works whether answer() is a coroutine (main)
-## or returns an awaitable signal (this branch).
-func _answer_into(card: PromptCard, answers: Array) -> void:
-	answers.append(await card.answer())
+func _answer_into(card: PromptCard, answers: Array, host: Node = null) -> void:
+	answers.append(await card.answer(false, Callable(), host))
 
 
 func test_battle_log_panel_closed_after_its_scroll_pin_started() -> void:
@@ -200,7 +198,7 @@ func test_close_menu_during_answer_fade_discards_the_reply() -> void:
 	card.animate = true
 	menu.add_child(card)
 	var answers: Array = []
-	_answer_into(card, answers)
+	_answer_into(card, answers, menu)
 	await _frames(1)
 	card.ok_button.pressed.emit()
 	_close_on_next_frame(menu)
@@ -212,7 +210,7 @@ func _pick_into(card, main: Node, answers: Array) -> void:
 	answers.append(await card.pick(main, {}))
 
 
-func test_block_card_returns_after_one_frame(click_away: bool, test_parameters := [[true], [false]]) -> void:
+func test_detached_block_card_ends_the_pick_and_releases_the_unit() -> void:
 	const Boot := preload("res://test/e2e/e2e_boot.gd")
 	const Block := preload("res://scripts/hud/block_choice.gd")
 	var harness: Variant = ProjectSettings.get_setting("niemandsland/harness_mode")
@@ -228,16 +226,8 @@ func test_block_card_returns_after_one_frame(click_away: bool, test_parameters :
 	main._solo_owner_active_key = "turn"
 	_pick_into(card, main, answers)
 	main.remove_child(card)
-	if click_away:
-		card.cancel_button.pressed.emit()
-	await _frames(1)
-	assert_array(answers).is_empty()
-	main.add_child(card)
-	if not click_away:
-		await _frames(1)
-		card.cancel_button.pressed.emit()
-	await _frames(3)
-	assert_array(answers).contains_exactly(["pivot:0.0"])
+	await _frames(2)
+	assert_array(answers).contains_exactly([""])
 	assert_bool(main._solo_owner_cancel.has("turn")).is_false()
 	assert_bool(CoreActivation.replace_pick.is_empty()).is_true()
 	assert_bool(tray.preview.is_empty()).is_true()
@@ -252,7 +242,7 @@ func test_menu_gets_yes_only_after_it_returns() -> void:
 	var card := PromptCard.new("Quit?", "", "Yes", "No")
 	menu.add_child(card)
 	var answers: Array = []
-	_answer_into(card, answers)
+	_answer_into(card, answers, menu)
 	card.ok_button.pressed.emit()
 	remove_child(menu)
 	await _frames(1)

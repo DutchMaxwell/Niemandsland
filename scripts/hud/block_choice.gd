@@ -72,7 +72,7 @@ func ask_last_move(main, last: Dictionary) -> void:
 	var units: Array = [unit] + unit.get_attached_heroes()
 	var asked: Dictionary = main.object_manager.loose_places(unit)
 	var since := Time.get_ticks_usec()
-	while is_same(CoreActivation.open_last_move(unit), last) and not is_queued_for_deletion():
+	while is_inside_tree() and is_same(CoreActivation.open_last_move(unit), last) and not is_queued_for_deletion():
 		if not loose.is_empty():
 			var stays := str(loose[0]) != "done"
 			loose.clear()
@@ -81,7 +81,7 @@ func ask_last_move(main, last: Dictionary) -> void:
 				main.undo_manager.undo_since(units, asked, since)
 			main.radial_menu_controller.card_end_activation(unit)
 		await PromptCard.next_frame(self)
-	if not is_queued_for_deletion():
+	if is_inside_tree() and not is_queued_for_deletion():
 		main.answer_stands(asked, since)   # the last move is over, and with it the turns of its loose figures
 	queue_free()
 
@@ -154,7 +154,7 @@ func pick(main, retry: Dictionary) -> String:
 	var sent_at := -1000
 	var sent_pose := Transform3D.IDENTITY
 	var answer: String = {90: "", 0: "stay"}.get(limit, "auto")
-	while not lock.is_empty() and is_same(CoreActivation.replace_pick, lock) and is_instance_valid(tray) and tray.is_inside_tree() \
+	while is_inside_tree() and not lock.is_empty() and is_same(CoreActivation.replace_pick, lock) and is_instance_valid(tray) and tray.is_inside_tree() \
 			and table == main._table_generation and round_no == main.opr_army_manager.current_round and not main._solo_leaving and not main._solo_game_finished:
 		if _covered():
 			# Mouse-up or R-up may go to the other prompt.
@@ -198,7 +198,8 @@ func _preview() -> void:
 
 
 func _reset(reopen := true) -> void:
-	get_parent()._solo_hide_toast(true)
+	if get_parent() != null:
+		get_parent()._solo_hide_toast(true)
 	turning = false
 	grab = null
 	mode = ""
