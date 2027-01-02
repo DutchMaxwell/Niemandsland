@@ -39,6 +39,8 @@ func _rank(seat: String) -> GameUnit:
 ## The round ends with one marker of nobody `beyond_m` past 3" from the corner that points furthest along x. Who holds it then?
 func _holder(guards: GameUnit, beyond_m: float, epoch: int) -> int:
 	_t.need_epoch(epoch)
+	if _t.main.solo_controller != null:
+		_t.main.solo_controller._core_header_done = false   # the core is told the rules version once a game
 	var spots := guards.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x > b.x)
 	_t.main.terrain_overlay.update_objectives([spots[0] + Vector3(CORNER_M + REACH_M + beyond_m, 0.0, 0.0)], [0])
