@@ -355,7 +355,8 @@ pub(crate) fn battleborn_recovery_roll(
     }
     crate::lent::spend(statics, state, i, crate::lent::Part::Recovery, false);
     if joined_once {
-        let heroes: Vec<usize> = state.attached.get(i).cloned().unwrap_or_default();
+        let host = state.attached_to.get(i).copied().flatten().unwrap_or(i);
+        let heroes: Vec<usize> = state.attached.get(host).cloned().unwrap_or_default();
         for h in heroes {
             state.shaken[h] = state.shaken[i];
         }
@@ -945,13 +946,21 @@ mod tests {
 
     #[test]
     fn a_lone_hero_rolls_one_recovery_die_from_epoch_274() {
-        let mut pair = crate::mv::turned_oval_test::pair(0.120, [0.0; 2], true);
-        pair.shaken.fill(true);
         for epoch in [273, 274] {
-            let statics = vec![UnitStatic { rules_epoch: epoch, battleborn_recover_target: 4, ..Default::default() }; pair.profiles.list.len()];
-            for host_alive in [true, false] {
+            for (host_alive, heroes) in [
+                (true, vec![1]), (false, vec![1]), (false, vec![1, 2]), (false, vec![2, 1]),
+            ] {
+                let count = heroes.len() + 1;
+                let mut links = vec![vec![]; count];
+                links[0] = heroes;
+                let mut unit = crate::mv::step::tests::units_state(
+                    vec![vec![[0.0; 3]]; count], vec![vec![0.015]; count], links,
+                );
+                unit.player.fill(1);
+                unit.shaken.fill(true);
+                let statics = vec![UnitStatic { rules_epoch: epoch, battleborn_recover_target: 4, ..Default::default() }; unit.profiles.list.len()];
                 for seed in 0..64 {
-                    let mut st = pair.clone();
+                    let mut st = unit.clone();
                     if !host_alive {
                         st.alive[0] = 0;
                         st.positions[0].clear();
@@ -964,7 +973,9 @@ mod tests {
                     }
                     let mut reference = GodotRng::new(seed);
                     let recovers = (host_alive || epoch >= 274) && reference.randi_range(1, 6) >= 4;
-                    assert_eq!(st.shaken[1], !recovers);
+                    for hero in 1..count {
+                        assert_eq!(st.shaken[hero], !recovers, "epoch {epoch}, Hero {hero}");
+                    }
                     assert_eq!(st.shaken[0], !host_alive || !recovers);
                     assert_eq!(rng.state_i64(), reference.state_i64(), "epoch {epoch}, host alive {host_alive}");
                 }
