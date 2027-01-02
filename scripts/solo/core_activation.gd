@@ -385,8 +385,38 @@ static func strikers_centre(striker_positions: Array, enemy_positions: Array) ->
 		AiActRecorder.rules_epoch))
 
 
-## One unit's living models with its joined heroes' (a model without a node is left out) as `NmlCore.melee_gap` rows
-## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
+const REGIMENT_BASE_RANGE := 273
+
+
+## Shared by the contact and sight snapshots. A joined Hero on the tray turns with it.
+## Reads at rest already restore the tray's transform. A local preview owns its live turn.
+static func block_base(m: ModelInstance, start_xz := {}) -> Dictionary:
+	if AiActRecorder.rules_epoch < REGIMENT_BASE_RANGE or m.unit == null:
+		return {}
+	var tray := m.node.get_parent() as RegimentTray
+	if tray == null:
+		return {}
+	var yaw := tray.global_rotation.y
+	if not start_xz.is_empty():
+		for row: Array in _sessions.get(m.unit.unit_id, {}).get("start_trays", []):
+			if row[0] == tray:
+				yaw = row[2]
+				break
+		yaw = float(start_xz.get("facing", yaw))
+	var props := OPRArmyManager.model_base_props(m.unit.unit_properties, m)
+	return {"width": float(props.get("base_width_mm", 25)), "depth": float(props.get("base_depth_mm", 25)), "yaw": yaw}
+
+
+static func hero_gap_in(a: Dictionary, b: Dictionary) -> float:
+	if AiActRecorder.rules_epoch >= REGIMENT_BASE_RANGE:
+		for u: GameUnit in [a.unit, b.unit]:
+			for m: ModelInstance in u.get_alive_models():
+				if is_instance_valid(m.node) and m.node.get_parent() is RegimentTray:
+					return own_base_gap_in(a.unit, b.unit)
+	return BattleSim.edge_gap_in(a.positions, a.radii, b.positions, b.radii)
+
+
+## Living models as [x, y, z, kind (round, oval, block), radius, semi_x, semi_z, yaw] in metres.
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
 	if unit == null or SoloController.is_passenger(unit):
@@ -398,6 +428,10 @@ static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := fals
 		var s := SeparationChecker.shape_for_model(m as ModelInstance)
 		var was: Variant = start_xz.get(int(node.get_meta("network_id", 0)))
 		var at: Vector2 = was if was != null else s.center
+		var block := block_base(m, start_xz if was != null else {})
+		if not block.is_empty():
+			rows.append_array([at.x, node.global_position.y, at.y, 2.0, s.radius, block.width / 2000.0, block.depth / 2000.0, block.yaw])
+			continue
 		rows.append_array([at.x, node.global_position.y, at.y, 1.0 if s.kind == SeparationChecker.BaseShape.Kind.OVAL else 0.0,
 			s.radius, s.semi_x, s.semi_z, s.yaw])
 	return rows

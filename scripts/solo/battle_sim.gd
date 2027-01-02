@@ -162,7 +162,7 @@ static func _stamp_hero_aura(units: Dictionary) -> void:
 			var hero := hu["unit"] as GameUnit
 			var q := int(hero.get_quality())
 			if hero.is_hero() and CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hero, false), "Tough") >= HERO_AURA_TOUGH and q < best \
-					and edge_gap_in(su["positions"], su["radii"], hu["positions"], hu["radii"]) <= HERO_AURA_REACH_IN:
+					and CoreActivation.hero_gap_in(su, hu) <= HERO_AURA_REACH_IN:
 				best = q
 		if best < own:
 			su["aura_quality"] = best

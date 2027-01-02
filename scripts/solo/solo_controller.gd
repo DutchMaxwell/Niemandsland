@@ -5649,11 +5649,21 @@ static func model_base_radius_m(model: ModelInstance) -> float:
 
 ## One model's sight shape for the core (an `NmlSight` blocker row): where it stands, its circumscribing base radius (the
 ## one radius truth above) and its base axes in mm (0, 0 = round), so the core reads the height off its own table.
-static func sight_row(model: ModelInstance) -> PackedFloat64Array:
+## With a chain index this is an endpoint snapshot, including the turn and the member.
+static func sight_row(model: ModelInstance, member := -1) -> PackedFloat64Array:
 	var node: Node3D = model.node if model != null else null
 	var pos: Vector3 = node.global_position if node != null and is_instance_valid(node) else Vector3.ZERO
 	var axes := sight_axes_mm(model)
-	return PackedFloat64Array([pos.x, pos.y, pos.z, model_base_radius_m(model), axes.x, axes.y])
+	var row := PackedFloat64Array([pos.x, pos.y, pos.z, model_base_radius_m(model), axes.x, axes.y])
+	if member >= 0:
+		var block := CoreActivation.block_base(model)
+		var yaw := node.global_rotation.y
+		if not block.is_empty():
+			row[4] = -block.width  # Negative width tags a rectangle in a sight snapshot.
+			row[5] = block.depth
+			yaw = block.yaw
+		row.append_array([yaw, float(member)])
+	return row
 
 
 ## The base axes (mm) of an OVAL model - its ACTUAL base, a per-model Tough upgrade included - else (0, 0) for round.

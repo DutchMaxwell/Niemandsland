@@ -8482,8 +8482,7 @@ func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
 		for m in (chain[k] as GameUnit).get_alive_models():
 			var node: Node3D = (m as ModelInstance).node
 			if node != null and is_instance_valid(node):
-				rows.append_array(SoloController.sight_row(m))
-				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
+				rows.append_array(SoloController.sight_row(m, k))
 	return rows
 
 
