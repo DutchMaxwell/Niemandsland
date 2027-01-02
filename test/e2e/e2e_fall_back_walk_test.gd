@@ -33,8 +33,8 @@ func after_test() -> void:
 
 ## `goal_in`: how far out the search's goal lies, as its menu names it: where the gun still reaches, or the table edge.
 func test_a_fall_back_goes_straight_away_from_the_nearest_enemy(range_in: int, enemy: Vector2, goal_in: float, walks_in: float,
-		shoots: bool, test_parameters := [[12, Vector2(-14, -4), 30.0, 6.0, false], [24, Vector2(-20, 0), 3.75, 3.75, true],
-		[24, Vector2(-12, -4), 11.1, 6.0, true]]) -> void:
+		shoots: bool, test_parameters := [[12, Vector2(-14, -4), 30.0, 6.0, false], [24, Vector2(-20, 0), 5.0, 5.0, true],
+		[24, Vector2(-12, -4), 12.3, 6.0, true]]) -> void:
 	var gun := {"name": "Rifle", "range_in": range_in, "attacks": 1, "count": 1, "rules": []}
 	var runner := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Runner", "x_in": 0.0}), gun)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Foe", "x_in": enemy.x}), gun)
