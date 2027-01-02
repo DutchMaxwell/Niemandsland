@@ -4067,6 +4067,7 @@ func _build_coop_room_state() -> Dictionary:
 		"deploy_style_player": terrain_overlay.style_only_player() if terrain_overlay != null and terrain_overlay.current_deployment_type == terrain_overlay.DeploymentType.STYLE else 0,
 		"deploy_fsm": fsm, "deploy_prompt": _coop_deploy_prompt(), "link_waiting": link_wait, "aura_done": _coop_aura_done(),
 		"redeploy": _redeploy_setup.snapshot(),
+		"redeploy_coop": _redeploy_setup.coop_state(),
 		"redeploy_done": solo_controller._redeploy_done if solo_controller != null else false,
 		"pending_replies": _solo_pending_replies, "ai_took_last_activation": _solo_ai_took_last_activation,
 	}
@@ -4734,6 +4735,7 @@ func _apply_coop_room_state(s: Dictionary) -> void:
 	if _coop_guided_running():
 		_coop_forget_local_ready()
 	if s.get("redeploy") is Array: _redeploy_setup.restore(s["redeploy"])
+	_redeploy_setup.restore_coop(self, s.get("redeploy_coop", {}))
 	if solo_controller != null and s.has("redeploy_done"): solo_controller._redeploy_done = bool(s["redeploy_done"])
 	if s.has("pending_replies"): _solo_pending_replies = int(s["pending_replies"])
 	if s.has("ai_took_last_activation"): _solo_ai_took_last_activation = bool(s["ai_took_last_activation"])
@@ -22537,7 +22539,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
-	var first := (slot == 1) != flipped
+	var first := (side_for_slot(slot) == 1) != flipped
 	var neg_z := first and axis == "z"
 	var scout := SoloController.unit_has_scout(gu)
 	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
