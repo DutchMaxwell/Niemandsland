@@ -222,7 +222,7 @@ var _lines: Array = []
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_core_priced := false
 var _drag_core_used := 0.0
-var _drag_core_cut := false
+var _drag_core_committed: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
 var _ways_taken := {}   # network id -> the way the core gave a model of this drag round other units, in the place of the drawn one
@@ -1901,6 +1901,9 @@ func _stop_dragging() -> void:
 	if _is_dragging and not _selected_objects.is_empty():
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
+		if _drag_core_priced and not _drag_core_committed.is_empty():
+			_drag_path_points = _drag_core_committed
+			_drag_core_committed = PackedVector2Array()
 		var moved := _drag_moved_at_all()
 		var click := not moved and (_drag_anchor_object is RegimentTray
 				or _drag_unit_of(_drag_anchor_object) != null)
@@ -2531,7 +2534,7 @@ func _reset_drag_state() -> void:
 	_drag_path_points = PackedVector2Array()
 	_drag_core_priced = false
 	_drag_core_used = 0.0
-	_drag_core_cut = false
+	_drag_core_committed = PackedVector2Array()
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_ways_taken = {}
@@ -3712,7 +3715,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 		var core_gu: GameUnit = null
 		var core_kept := PackedVector2Array()
 		if have_path:
-			_drag_core_cut = false
+			_drag_core_committed = PackedVector2Array()
 			if _path_cap and not (anchor is RegimentTray):
 				core_gu = _activation_unit_of(_cap_anchor_model_node())
 				var raw_desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
@@ -3726,14 +3729,15 @@ func _update_drag(screen_pos: Vector2) -> void:
 				if not core_answer.is_empty():
 					var keep := float(core_answer.get("keep", 0.0))
 					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
-					_drag_core_cut = not kept_all
 					var next_committed := raw_committed
 					if kept_all:
 						head = raw_desired
+						_drag_core_committed = priced_path
 					else:
 						core_kept = MoveLedger.truncate_to_length(priced_path, keep)
 						head = core_kept[core_kept.size() - 1] if not core_kept.is_empty() else Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
 						next_committed = core_kept.slice(0, maxi(1, core_kept.size() - 1))
+						_drag_core_committed = core_kept
 					if next_committed.is_empty():
 						next_committed = PackedVector2Array([head])
 					elif next_committed[next_committed.size() - 1].distance_to(head) >= MoveLedger.PATH_SAMPLE_MIN_M:
@@ -3889,11 +3893,11 @@ func _drag_shared_path(committed: PackedVector2Array, final: Vector2) -> PackedV
 	return MoveLedger.simplify(MoveLedger.with_final(committed, final))
 
 
-## A release of a partially cut stroke keeps main's order: simplify the committed line, then append the final,
-## so a final leg under the 3 mm near-duplicate threshold does not snap away the corner the core measured.
+## The core-priced committed line already ends at the exact keep tip (and carries the fold's cuts); the release
+## appends only the model's own resolved final (a push-out), never re-simplifying or guessing the tip.
 func _drag_release_path(source: PackedVector2Array, offset: Vector2, final: Vector2) -> PackedVector2Array:
-	if _drag_core_cut:
-		return MoveLedger.with_final(MoveLedger.translated(MoveLedger.simplify(source), offset), final)
+	if _drag_core_priced:
+		return MoveLedger.with_final(MoveLedger.translated(source, offset), final)
 	return _drag_shared_path(MoveLedger.translated(source, offset), final)
 
 
