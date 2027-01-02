@@ -22765,7 +22765,12 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
-	answer_stands()
+	# Starting fixes the facing of loose figures too. Terrain can still turn back.
+	var deployed := {}
+	if phase == OPRArmyManager.GamePhase.PLAYING:
+		for figure in get_tree().get_nodes_in_group("opr_unit"):
+			deployed[figure] = true
+	answer_stands(deployed)
 	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
 		map_layout_editor._on_close_pressed()
 	if phase != OPRArmyManager.GamePhase.PLAYING:
@@ -23245,8 +23250,8 @@ func _on_unit_moved() -> void:
 	_check_separation_for_selected_units(false)
 
 
-func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
-	_vanguard.deployed_by(gu, peer)
+func _on_guest_deployed_unit(gu: GameUnit, peer: int, reported: Variant) -> void:
+	_vanguard.deployed_by(gu, peer, reported)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the
