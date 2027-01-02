@@ -1200,15 +1200,18 @@ func _update_derived_for_cells(affected: Dictionary) -> void:
 	var old_objects: Array = placed_objects.duplicate()
 	_rebuild_derived(false)
 	wall_segments.assign(kept_walls + wall_segments.filter(func(w: Dictionary) -> bool: return places.has(_wall_place_key(w))))
-	var merged: Array = placed_objects.duplicate()
+	var merged: Array = []
 	var kept_pos := {}
-	for i in range(merged.size()):
+	for rebuilt: Dictionary in placed_objects:
+		if _object_touched(rebuilt, affected):
+			merged.append(rebuilt)
+			continue
 		for j in range(old_objects.size()):
 			if kept_pos.has(j) or _object_touched(old_objects[j], affected):
 				continue
-			if _same_object(old_objects[j], merged[i]):
-				merged[i] = old_objects[j]
-				kept_pos[j] = i
+			if _same_object(old_objects[j], rebuilt):
+				kept_pos[j] = merged.size()
+				merged.append(old_objects[j])
 				break
 	for j in range(old_objects.size()):
 		if kept_pos.has(j) or _object_touched(old_objects[j], affected):
