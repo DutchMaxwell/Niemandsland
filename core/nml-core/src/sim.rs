@@ -7404,7 +7404,7 @@ pub(crate) fn block_target_gap(state: &State, from: usize, model: Option<usize>,
         .filter(|&t| state.alive[t] > 0)
         .filter_map(|t| RangePair::new(state, from, t, epoch))
         .map(|pair| match model {
-            Some(i) => pair.from_in(i, f64::INFINITY, |_| true),
+            Some(i) => pair.gap_from_in(i, f64::INFINITY, |_| true),
             None => pair.gap_in(|_, _| true),
         }).fold(f64::INFINITY, f64::min))
 }

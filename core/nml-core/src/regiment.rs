@@ -595,11 +595,11 @@ impl RangePair {
     /// Horizontal minimum. The same indices have to satisfy sight, height or a named model restriction.
     pub(crate) fn gap_in(&self, mut eligible: impl FnMut(usize, usize) -> bool) -> f64 {
         (0..Self::len(&self.0)).fold(f64::INFINITY, |best, i| {
-            best.min(self.from_in(i, best, |j| eligible(i, j)))
+            best.min(self.gap_from_in(i, best, |j| eligible(i, j)))
         })
     }
 
-    pub(crate) fn from_in(&self, i: usize, limit: f64, mut eligible: impl FnMut(usize) -> bool) -> f64 {
+    pub(crate) fn gap_from_in(&self, i: usize, limit: f64, mut eligible: impl FnMut(usize) -> bool) -> f64 {
         let mut best = f64::INFINITY;
         let bound = limit * crate::IN2M + 1e-12;
         for j in 0..Self::len(&self.1) {

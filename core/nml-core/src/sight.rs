@@ -862,7 +862,7 @@ pub(crate) fn block_reach(
     for (i, &sp) in state.positions[member].iter().enumerate() {
         let mut gap = f64::INFINITY;
         for &(t, ref pair, size) in &targets {
-            gap = gap.min(pair.from_in(i, gap.min(reach_in), |j| {
+            gap = gap.min(pair.gap_from_in(i, gap.min(reach_in), |j| {
                 let tp = state.positions[t][j];
                 (!vertical || crate::combat::within_melee_height_at(sp[1], tp[1], epoch))
                     && arc.is_none_or(|a| a.holds(sp, tp, size.0))
