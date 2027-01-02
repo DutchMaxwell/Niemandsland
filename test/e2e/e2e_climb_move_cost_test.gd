@@ -582,7 +582,7 @@ func test_a_partially_cut_stroke_keeps_its_corner_and_exact_tip() -> void:
 	var pts: PackedVector2Array = entry["points"]
 	assert_int(pts.size()).override_failure_message("cut trail points: %s" % [entry]).is_greater_equal(3)
 	var snaps := await _drag_steps(node, [Vector2(5.91, 0.107)], ObjectManager.MovementCap.ADVANCE, false)
-	assert_str(str(snaps[0]["hud"])).override_failure_message("next price after cut: %s" % [snaps]).starts_with('6.0/6.0"')
+	assert_str(str(snaps[0]["hud"])).override_failure_message("next price after cut: %s" % [snaps]).starts_with('0.0/0.0"')
 
 
 ## The pushed follower keeps the anchor's exact tip before the push-out, even when the anchor's last motion was
@@ -606,7 +606,7 @@ func test_a_pushed_follower_keeps_the_anchor_tip_before_the_push() -> void:
 	assert_bool(a_entry.is_empty()).override_failure_message("no ledger entry for A").is_false()
 	assert_float(float(a_entry["inches"])).override_failure_message("A trail inches: %s" % [a_entry]).is_equal_approx(3.30, 0.02)
 	var snaps := await _drag_steps(a, [Vector2(3.01, -0.3)], ObjectManager.MovementCap.ADVANCE, false)
-	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('3.3/6.0"')
+	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('0.0/2.7"')
 
 
 ## The pushed anchor itself keeps its own exact tip before the push-out when its last motion was shorter than the
@@ -627,7 +627,7 @@ func test_a_pushed_anchor_keeps_its_last_tip_before_the_push() -> void:
 	assert_bool(a_entry.is_empty()).override_failure_message("no ledger entry for A").is_false()
 	assert_float(float(a_entry["inches"])).override_failure_message("A trail inches: %s" % [a_entry]).is_equal_approx(3.30, 0.02)
 	var snaps := await _drag_steps(a, [Vector2(3.01, -0.3)], ObjectManager.MovementCap.ADVANCE, false)
-	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('3.3/6.0"')
+	assert_str(str(snaps[0]["hud"])).override_failure_message("A next price: %s" % [snaps]).starts_with('0.0/2.7"')
 
 
 func test_hand_built_slab_door_is_unchanged_below_epoch_164(timeout := 120000) -> void:

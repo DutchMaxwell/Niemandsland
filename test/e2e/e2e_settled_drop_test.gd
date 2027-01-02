@@ -59,6 +59,14 @@ func _check_placement() -> void:
 	assert_float(trail[-1].x / INCH).is_equal_approx(_x(), 0.001)
 
 
+func _cost_in(model_index: int) -> float:
+	var nid := int((_unit.models[model_index] as ModelInstance).node.get_meta("network_id"))
+	for e: Dictionary in _table.main.move_trails.ledger.entries:
+		if int(e["model"]) == nid:
+			return float(e["inches"])
+	return -1.0
+
+
 func test_contact_is_the_one_placement_on_the_wire_and_after_undo() -> void:
 	await _start(2.0, "O")
 	await _table.walk(_unit, 1.7, 0.0, CoreActivation.CAP_ADVANCE)
@@ -109,6 +117,7 @@ func test_snap_past_the_limit_with_a_miniature_tries_a_shorter_walk() -> void:
 	_miniatures()
 	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_float(_x()).is_between(START + 5.735, START + 5.751)
+	assert_float(_cost_in(0)).override_failure_message("cost: %s" % [_cost_in(0)]).is_equal_approx(5.74, 0.02)
 	assert_int(_placements().size()).is_equal(1)
 	_check_placement()
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
@@ -126,6 +135,7 @@ func test_snap_past_the_limit_with_a_second_miniature_beside_it_tries_a_shorter_
 	for i in _unit.models.size():
 		var at: float = (_unit.models[i] as ModelInstance).node.global_position.x / INCH
 		assert_float(at).is_between(START + 5.735, START + 5.751)
+		assert_float(_cost_in(i)).override_failure_message("model %d cost: %s" % [i, _cost_in(i)]).is_equal_approx(5.74, 0.02)
 		assert_float((row["trails"][i] as PackedVector2Array)[-1].x / INCH).is_equal_approx(at, 0.001)
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 	CoreActivation.close_session(_table.main, _unit.unit_id)
