@@ -3,7 +3,7 @@
 //! wall is never legal.
 
 mod route_checks {
-    use crate::mv::close_route::{dist, pseg, split_count, spread_ok, v2, Disc, Ground, Seg, Toll, OVERLAP_TOL_IN, WALL_CLEAR_IN};
+    use crate::mv::close_route::{dist, pseg, split_count, spread_ok, v2, Disc, Ground, Seg, Toll, OVERLAP_TOL_IN, WALL_CLEAR_IN, WAY_BEARINGS, WAY_CLEAR_IN};
     use crate::mv::geom2::seg_seg_distance;
     use crate::terrain::{CellParams, PlainTerrain, Terrain};
     use crate::IN2M;
@@ -101,13 +101,20 @@ mod route_checks {
         }
     }
 
+    /// Numbers between two limits, the same ones in every run.
+    fn rolls(mut seed: u64) -> impl FnMut(f64, f64) -> f64 {
+        move |lo, hi| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            lo + (hi - lo) * ((seed >> 33) as f64 / (1u64 << 31) as f64)
+        }
+    }
+
     /// A leg and a spot get the answer that measuring every wall and every base gives.
     #[test]
     fn leaving_out_what_is_far_changes_no_answer() {
         let t = board(&[]);
         let g = walker(&t);
-        let mut seed = 7u64;
-        let mut roll = |lo: f64, hi: f64| { seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); lo + (hi - lo) * ((seed >> 33) as f64 / (1u64 << 31) as f64) };
+        let mut roll = rolls(7);
         let mut seen = [0usize; 4];
         for _ in 0..20_000 {
             let (r, a) = (roll(0.3, 2.0), [roll(-6.0, 6.0), roll(-6.0, 6.0)]);
@@ -122,6 +129,47 @@ mod route_checks {
             for (n, hit) in seen.iter_mut().zip([wall, base, at_wall, on_base]) { *n += usize::from(hit); }
         }
         assert!(seen.iter().all(|n| (1_000..19_000).contains(n)), "both answers of every check were asked: {seen:?}");
+    }
+
+    /// The waypoints round wall ends and bases are those that measuring every wall and every base leaves, in the same order: two by hand,
+    /// one that a wall and one that a base takes away by half a thousandth of an inch or just does not, and 200 tables of chance.
+    #[test]
+    fn the_waypoints_are_those_that_measuring_leaves() {
+        let t = board(&[]);
+        let (g, p, r, budget) = (walker(&t), [0.0, 0.0], 0.5, 9.0);
+        let ring = |inner: f64| inner / (std::f64::consts::PI / WAY_BEARINGS as f64).cos() + WAY_CLEAR_IN;
+        let mut seen = [0usize; 3];
+        let mut same = |walls: &[Seg], discs: &[Disc]| -> Vec<[f64; 2]> {
+            let ends = walls.iter().flatten().filter(|e| dist(p, **e) <= budget + r + WAY_CLEAR_IN).map(|e| (*e, ring(r + WALL_CLEAR_IN)));
+            let round = discs.iter().filter(|o| dist(p, o.c) <= budget + o.r + r + WAY_CLEAR_IN).map(|o| (o.c, ring(o.r + r)));
+            let step = std::f64::consts::TAU / WAY_BEARINGS as f64;
+            let all = ends.chain(round).flat_map(|(c, rad)| (0..WAY_BEARINGS).map(move |k| [c[0] + rad * (k as f64 * step).cos(), c[1] + rad * (k as f64 * step).sin()]));
+            let want: Vec<[f64; 2]> = all.filter(|w| dist(p, *w) <= budget).filter(|w| {
+                let on_base = discs.iter().any(|o| dist(*w, o.c) - o.r - r < -OVERLAP_TOL_IN);
+                let at_wall = walls.iter().any(|s| pseg(*w, s[0], s[1]) < r + WALL_CLEAR_IN);
+                seen[match (on_base, at_wall) { (true, false) => 0, (false, true) => 1, _ => 2 }] += 1;
+                !on_base && !at_wall
+            }).collect();
+            assert_eq!(g.router(p, r, budget, discs, walls, HALF).nodes, want, "{walls:?} {discs:?}");
+            want
+        };
+        let (mid, out) = ([5.0, 0.0], ring(1.0 + r));
+        for (short, kept) in [(0.0005, false), (-0.0005, true)] {
+            let x = mid[0] + out + r + WALL_CLEAR_IN - short;
+            let above = Disc { c: [mid[0], out + r + 1.0 - OVERLAP_TOL_IN - short], r: 1.0 };
+            let nodes = same(&[[[x, -1.0], [x, 1.0]]], &[Disc { c: mid, r: 1.0 }, above]);
+            for at in [[mid[0] + out, 0.0], [mid[0], out]] {
+                assert_eq!(nodes.iter().any(|n| dist(*n, at) < 1e-6), kept, "{at:?}, {short}");
+            }
+        }
+        let mut roll = rolls(11);
+        for _ in 0..200 {
+            let mut spot = || [roll(-6.0, 6.0), roll(-6.0, 6.0)];
+            let walls: [Seg; 3] = std::array::from_fn(|_| { let (a, b) = (spot(), spot()); [a, [a[0] + b[0] * 0.5, a[1] + b[1] * 0.5]] });
+            let discs: [Disc; 3] = std::array::from_fn(|k| Disc { c: spot(), r: 0.5 + k as f64 * 0.5 });
+            same(&walls, &discs);
+        }
+        assert!(seen.iter().all(|n| *n > 200), "a base alone, a wall alone and neither: {seen:?}");
     }
 
     /// A spot on a base, on a wall or off the table is never legal; a spot in base contact is.
