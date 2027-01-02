@@ -92,6 +92,16 @@ static func build_presented(data: Dictionary, on_action: Callable = Callable(), 
 		if bool(data.get("woundable", false)):
 			strip.add_child(_status_chip("✚ Wounds", false, HouseStyle.TONE_WARN, compact, on_action, "wounds"))
 	col.add_child(strip)
+	if not compact and not str(data.get("caster_bearer", "")).is_empty():
+		var bearer_lbl := _label(str(data["caster_bearer"]), 13, HouseStyle.GOLD)
+		bearer_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(bearer_lbl)
+	if not compact:
+		for entry in data.get("caster_actions", []) as Array:
+			var action := str((entry as Array)[1])
+			var bearer_btn := HouseStyle.button(str((entry as Array)[0]))
+			bearer_btn.pressed.connect(func() -> void: on_action.call(action))
+			col.add_child(bearer_btn)
 	if not compact and bool(data.get("activation_open", false)):   # one-core P3 step 36: End, and Cancel until the first die
 		var done := HouseStyle.button("End activation", HouseStyle.PRIMARY)
 		if bool(data.get("charge_hint", false)):
