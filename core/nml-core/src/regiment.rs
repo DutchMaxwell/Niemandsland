@@ -535,9 +535,9 @@ pub fn footprint(b: &Block) -> Obb {
 
 /// Every model base of block unit `u` at its real position, turned with the tray: distances and collisions read the real
 /// bases, so a short last row's empty slots are not part of the unit.
-fn model_bases(state: &State, u: usize, yaw: f64) -> Vec<Obb> {
+fn model_bases(state: &State, u: usize, positions: &[[f64; 3]], yaw: f64) -> Vec<Obb> {
     let (w, d) = base_m(state, u);
-    state.positions[u].iter()
+    positions.iter()
         .map(|p| Obb { c: [p[0], p[2]], he: [w / 2.0, d / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() })
         .collect()
 }
@@ -549,15 +549,172 @@ pub(crate) enum Shapes {
 }
 
 pub(crate) fn shapes(state: &State, u: usize) -> Shapes {
-    // a Hero in a block has no tray of his own: his base is turned with the block's
-    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(state.command_epoch, PENDING_EPOCH_HERO_OWN_BASE));
-    match tray(state, u).or_else(|| tray(state, host()?)) {
-        Some(t) => Shapes::Bases(model_bases(state, u, t.facing_rad)),
+    shapes_at(state, u, &state.positions[u], base_yaw(state, u, state.command_epoch))
+}
+
+fn base_yaw(state: &State, u: usize, epoch: u32) -> Option<f64> {
+    // A Hero in a block has no tray of his own. His base is turned with the block's.
+    let host = || state.attached_to.get(u).copied().flatten().filter(|_| rule_on(epoch, PENDING_EPOCH_HERO_OWN_BASE));
+    tray(state, u).or_else(|| tray(state, host()?)).map(|t| t.facing_rad)
+}
+
+fn shapes_at(state: &State, u: usize, positions: &[[f64; 3]], yaw: Option<f64>) -> Shapes {
+    match yaw {
+        Some(y) => Shapes::Bases(model_bases(state, u, positions, y)),
         None => {
             let r = |i: usize| state.radii.get(u).and_then(|r| r.get(i).or(r.first())).copied().unwrap_or(state.profile(u).base_radius);
-            Shapes::Discs(state.positions[u].iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
+            Shapes::Discs(positions.iter().enumerate().map(|(i, p)| ([p[0], p[2]], r(i))).collect())
         }
     }
+}
+
+/// Borrow positions from this decision only. A disc has zero rectangle extents.
+struct Member<'a> {
+    pos: &'a [[f64; 3]],
+    radii: &'a [f64],
+    fallback: f64,
+    half: [f64; 2],
+    axis: [f64; 2],
+    outer: f64,
+}
+
+impl<'a> Member<'a> {
+    fn new(state: &'a State, u: usize, pos: &'a [[f64; 3]], yaw: Option<f64>) -> Self {
+        let (w, d) = yaw.map_or((0.0, 0.0), |_| base_m(state, u));
+        let (s, c) = yaw.unwrap_or_default().sin_cos();
+        let radii = state.radii.get(u).map_or(&[][..], Vec::as_slice);
+        Self { pos, radii, fallback: radii.first().copied().unwrap_or_else(|| state.profile(u).base_radius),
+            half: [w * 0.5, d * 0.5], axis: [c, s], outer: (w*w + d*d).sqrt() * 0.5 }
+    }
+
+    fn radius(&self, centre: [f64; 3]) -> f64 {
+        self.pos.iter().enumerate().map(|(i, p)| {
+            ((p[0] - centre[0]).powi(2) + (p[2] - centre[2]).powi(2)).sqrt() + self.outer + self.disc(i)
+        }).fold(0.0, f64::max)
+    }
+
+    fn disc(&self, i: usize) -> f64 {
+        if self.outer > 0.0 { 0.0 } else { self.radii.get(i).copied().unwrap_or(self.fallback) }
+    }
+}
+
+/// Inclusive bounds on all model gaps between two members, in inches.
+pub(crate) struct GapBounds(f64, f64);
+
+impl GapBounds {
+    pub(crate) fn verdict(&self, limit: f64) -> Option<bool> {
+        if limit < self.0 { Some(false) } else if limit > self.1 { Some(true) } else { None }
+    }
+}
+
+pub(crate) struct RangePair<'a>(Member<'a>, Member<'a>);
+
+pub(crate) fn base_ranges(state: &State, a: usize, b: usize, epoch: u32) -> bool {
+    rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE)
+        && (base_yaw(state, a, epoch).is_some() || base_yaw(state, b, epoch).is_some())
+}
+
+impl<'a> RangePair<'a> {
+    pub(crate) fn new(state: &'a State, a: usize, b: usize, epoch: u32) -> Option<Self> {
+        Self::at(state, a, &state.positions[a], None, b, epoch)
+    }
+
+    pub(crate) fn at(state: &'a State, a: usize, positions: &'a [[f64; 3]], yaw: Option<f64>, b: usize, epoch: u32) -> Option<Self> {
+        if !rule_on(epoch, crate::acts::PENDING_EPOCH_REGIMENT_BASE_RANGE) { return None; }
+        let (x, y) = (base_yaw(state, a, epoch), base_yaw(state, b, epoch));
+        if x.is_none() && y.is_none() { return None; }
+        Some(Self(Member::new(state, a, positions, x.map(|angle| yaw.unwrap_or(angle))),
+            Member::new(state, b, &state.positions[b], y)))
+    }
+
+    /// The difference of two rectangles is a convex polygon with the four base normals
+    /// (and their negatives). The largest positive separation picks its nearest face or
+    /// a face incident on the nearest vertex. Clamp the projection to that segment.
+    fn rect_gap(&self, dx: f64, dz: f64) -> f64 {
+        let ([c, s], [u, v]) = (self.0.axis, self.1.axis);
+        let ([w, h], [p, q]) = (self.0.half, self.1.half);
+        let (x, z) = (dx*c - dz*s, dx*s + dz*c);
+        let (a, b) = (c*u + s*v, c*v - s*u); // cosine and sine of the relative turn
+        let (ca, sa) = (a.abs(), b.abs());
+        let length = |x: f64, z: f64| (x.max(0.0).powi(2) + z.max(0.0).powi(2)).sqrt();
+        let (ex, ez) = (x.abs() - w - ca*p - sa*q, z.abs() - h - sa*p - ca*q);
+        // Exactly parallel faces combine into one segment.
+        if ca.min(sa) == 0.0 || self.1.outer == 0.0 { return length(ex, ez); }
+        let (r, t) = (dx*u - dz*v, dx*v + dz*u);
+        if self.0.outer == 0.0 { return length(r.abs() - p, t.abs() - q); }
+        let (er, et) = (r.abs() - p - ca*w - sa*h, t.abs() - q - sa*w - ca*h);
+        let far = ex.max(ez).max(er).max(et);
+        if far <= 0.0 { return 0.0; }
+        // Almost parallel normals can tie after rounding even when their segments
+        // end millimetres apart. Clamp to every tied face and keep the least overhang.
+        let cutoff = far - 16.0 * f64::EPSILON * (1.0 + far);
+        let sign = (a*b).signum();
+        let mut side = f64::INFINITY;
+        if ex >= cutoff { side = side.min((z - x.signum()*sign*(ca*q - sa*p)).abs() - h); }
+        if ez >= cutoff { side = side.min((x - z.signum()*sign*(sa*q - ca*p)).abs() - w); }
+        if er >= cutoff { side = side.min((t + r.signum()*sign*(ca*h - sa*w)).abs() - q); }
+        if et >= cutoff { side = side.min((r + t.signum()*sign*(sa*h - ca*w)).abs() - p); }
+        length(far, side)
+    }
+
+    // A circle about each first occupied base encloses even a broken last rank.
+    pub(crate) fn bounds(&self) -> GapBounds {
+        let (Some(&a), Some(&b)) = (self.0.pos.first(), self.1.pos.first()) else { return GapBounds(f64::INFINITY, f64::INFINITY); };
+        let d = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+        let r = self.0.radius(a) + self.1.radius(b) + ROUNDING_M;
+        GapBounds((d - r).max(0.0) / crate::IN2M, (d + r) / crate::IN2M)
+    }
+
+    pub(crate) fn within(&self, limit: f64) -> bool {
+        self.bounds().verdict(limit).unwrap_or_else(|| (0..self.0.pos.len()).any(|i| self.reaches(i, limit, |_| true)))
+    }
+
+    pub(crate) fn gap_in(&self, mut eligible: impl FnMut(usize, usize) -> bool) -> f64 {
+        (0..self.0.pos.len()).fold(f64::INFINITY, |best, i| {
+            best.min(self.gap_from_in(i, best, |j| eligible(i, j)))
+        })
+    }
+
+    pub(crate) fn gap_from_in(&self, i: usize, limit: f64, eligible: impl FnMut(usize) -> bool) -> f64 {
+        self.search(i, limit, false, eligible)
+    }
+
+    pub(crate) fn reaches(&self, i: usize, limit: f64, eligible: impl FnMut(usize) -> bool) -> bool {
+        self.search(i, limit, true, eligible).is_finite()
+    }
+
+    // For a yes/no question the inscribed circles also give a sufficient test.
+    // Even a certain hit still has to satisfy the caller's sight and arc checks.
+    fn search(&self, i: usize, limit: f64, any: bool, mut eligible: impl FnMut(usize) -> bool) -> f64 {
+        if limit < 0.0 { return f64::INFINITY; }
+        let mut best = f64::INFINITY;
+        let bound = limit * crate::IN2M;
+        let a = self.0.pos[i];
+        let source_disc = self.0.disc(i);
+        let outer = self.0.outer + self.1.outer;
+        let inner = |m: &Member| m.half[0].min(m.half[1]);
+        for (j, b) in self.1.pos.iter().enumerate() {
+            let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+            let disc = source_disc + self.1.disc(j);
+            let d2 = dx*dx + dz*dz;
+            if d2 > (best.min(bound) + outer + disc + ROUNDING_M).powi(2) { continue; }
+            if any && d2 < (bound + inner(&self.0) + inner(&self.1) + disc - ROUNDING_M).max(0.0).powi(2) {
+                if eligible(j) { return 0.0; }
+                continue;
+            }
+            let d = (self.rect_gap(dx, dz) - disc).max(0.0);
+            if d < best && d <= bound + 1e-12 && (!any || inches(d) <= limit) && eligible(j) {
+                if any || d == 0.0 { return 0.0; }
+                best = d;
+            }
+        }
+        inches(best)
+    }
+}
+
+fn inches(m: f64) -> f64 {
+    let n = m / crate::IN2M;
+    if (n - n.round()).abs() < 1e-12 { n.round() } else { n }
 }
 
 /// The closest-point gap in inches between units `u` and `v`, from the closest model in each (AoF: Regiments Advanced
@@ -673,7 +830,7 @@ pub(crate) fn rects_ahead_m(rects: &[Obb], models: &Shapes) -> f64 {
 /// Whether every base of block unit `u` stands within the rectangle `zone`; `None` when `u` is no regiment block.
 pub fn inside_rect(state: &State, u: usize, zone: &Obb) -> Option<bool> {
     let b = block(state, u)?;
-    Some(model_bases(state, u, b.facing_rad).iter().all(|x| obb_inside(x, zone)))
+    Some(model_bases(state, u, &state.positions[u], b.facing_rad).iter().all(|x| obb_inside(x, zone)))
 }
 
 /// The distance (metres) from `p` to the segment `a`-`b`.
