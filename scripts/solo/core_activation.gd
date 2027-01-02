@@ -1480,7 +1480,8 @@ static var push_pick: Dictionary = {}
 static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Push", whole := false) -> String:
 	if target == null:
 		return "skip"
-	push_pick = {"target": target, "out": [], "rings": [], "whole": whole}
+	var mine := {"target": target, "out": [], "rings": [], "whole": whole}
+	push_pick = mine
 	for m in target.get_alive_models_with_attached() if whole else target.get_alive_models():
 		var ring: MeshInstance3D = main._solo_spawn_picked_ring((m as ModelInstance).node.global_position)
 		var r := SoloController.model_base_radius_m(m) + range_in * 0.0254
@@ -1488,15 +1489,16 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 		(ring.mesh as TorusMesh).outer_radius = r + 0.003
 		(push_pick["rings"] as Array).append(ring)
 	main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: drag one of %s's models up to %.0f in - Esc skips" % [label, target.get_name(), range_in])
-	var out: Array = push_pick["out"]
-	var owner_key: String = main._bind_owner_cancel(func() -> void: skip_push_pick())
-	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and not push_pick.is_empty():
+	var out: Array = mine["out"]
+	var owner_key: String = main._bind_owner_cancel(func() -> void: (mine["out"] as Array).append("skip"))
+	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(push_pick, mine):
 		await PromptCard.next_frame(main)
 	main._solo_owner_cancel.erase(owner_key)
-	for ring in push_pick.get("rings", []):
+	for ring in mine.get("rings", []):
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
-	push_pick = {}
+	if is_same(push_pick, mine):
+		push_pick = {}
 	if not out.is_empty():
 		main.answer_stands()
 	return str(out[0]) if not out.is_empty() else "skip"
