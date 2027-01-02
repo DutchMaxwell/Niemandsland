@@ -72,3 +72,20 @@ func test_a_town_with_the_ladder_modules_dresses_its_ladders() -> void:
 	var dress: BoardgenDress = auto_free(BoardgenDress.new(BoardgenDressKit.new(kit, true)))
 	assert_bool(dress.setup(_layout(41))).is_true()
 	assert_bool(dress.classes().has("ladders")).is_true()  # the greybox skips its ladder boxes
+
+
+const LADDER_STRIP_SEEDS := [2, 3, 4, 23]
+
+
+func test_lamps_and_litter_of_generated_towns_avoid_the_ladder_strips() -> void:
+	for board_seed: int in LADDER_STRIP_SEEDS:
+		var layout := _layout(board_seed)
+		var ctx := _ctx(layout)
+		var placements: Array[DressPlacement] = []
+		placements.append_array(BoardgenDressProps.new().plan(ctx))
+		placements.append_array(BoardgenDressClutter.new().plan(ctx))
+		var r5: Array[String] = []
+		for line in BoardgenDressRules.violations(ctx, placements):
+			if line.begins_with("R5 "):
+				r5.append(line)
+		assert_array(r5).override_failure_message("seed %d: %s" % [board_seed, r5]).is_empty()
