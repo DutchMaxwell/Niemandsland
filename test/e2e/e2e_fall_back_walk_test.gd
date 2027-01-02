@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## The computer plays the search's "fall back": an Advance to a goal straight away from the nearest enemy. On the table the unit
-## walks to that goal, straight away from him, and still fires where the goal keeps him in range.
+## The computer's "fall back": an Advance straight away from the nearest enemy. From epoch 277 the search names the goal the table walks
+## to, so the unit stops where its gun still reaches him and fires. The cases with a given goal hold the table to what it does today.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -11,9 +11,11 @@ const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in":
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -26,9 +28,37 @@ func before_test() -> void:
 
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
+	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
+
+
+func _unit(player: int, called: String, x_in: float, gun: Dictionary, more := {}) -> GameUnit:
+	return ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": called, "x_in": x_in}).merged(more, true), gun)
+
+
+func _volleys() -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("Runner fires Rifle at Foe")).size()
+
+
+## Nobody tells the computer what to do: a rifle with 24" stands 20" before a strong enemy who only strikes in melee, and no marker lies on the
+## table. It falls back as far as the rifle still reaches him and fires. The whole 6" would take it out of its own range.
+func test_the_computer_falls_back_only_as_far_as_its_gun_reaches() -> void:
+	AiActRecorder.rules_epoch = 277
+	var runner := _unit(2, "Runner", 0.0, {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 1, "rules": []})
+	var foe := _unit(1, "Foe", -20.0, {"name": "Claws", "range_in": 0, "attacks": 12, "count": 1, "rules": []}, {"quality": 3, "tough": 6})
+	var sc: SoloController = _main.solo_controller
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	var from := sc.unit_centre(runner)
+	assert_object(await SoloHarness.activate_one_ai(_main)).is_same(runner)
+	var whys := sc.decision_log.map(func(r: Dictionary) -> String: return str(r.get("why", "")))
+	assert_bool(whys.any(func(why: String) -> bool: return why.begins_with("Runner: fall back"))).override_failure_message(
+		"the search chose something else:\n" + "\n".join(whys)).is_true()
+	var walked := (sc.unit_centre(runner) - from) * Vector3(1, 0, 1)
+	assert_float(rad_to_deg(walked.angle_to((from - sc.unit_centre(foe)) * Vector3(1, 0, 1)))).is_less(1.0)
+	assert_float(walked.length() / INCH).is_equal_approx(5.0, 0.05)
+	assert_int(_volleys()).override_failure_message("the volley after the walk").is_equal(1)
 
 
 ## `goal_in`: how far out the search's goal lies, as its menu names it: where the gun still reaches, or the table edge.
@@ -36,8 +66,8 @@ func test_a_fall_back_goes_straight_away_from_the_nearest_enemy(range_in: int, e
 		shoots: bool, test_parameters := [[12, Vector2(-14, -4), 30.0, 6.0, false], [24, Vector2(-20, 0), 5.0, 5.0, true],
 		[24, Vector2(-12, -4), 12.3, 6.0, true]]) -> void:
 	var gun := {"name": "Rifle", "range_in": range_in, "attacks": 1, "count": 1, "rules": []}
-	var runner := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Runner", "x_in": 0.0}), gun)
-	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Foe", "x_in": enemy.x}), gun)
+	var runner := _unit(2, "Runner", 0.0, gun)
+	var foe := _unit(1, "Foe", enemy.x, gun)
 	foe.models[0].node.global_position.z = runner.models[0].node.global_position.z + enemy.y * INCH
 	var sc: SoloController = _main.solo_controller
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
@@ -52,5 +82,4 @@ func test_a_fall_back_goes_straight_away_from_the_nearest_enemy(range_in: int, e
 	assert_float(walked.length() / INCH).is_equal_approx(walks_in, 0.05)
 	assert_float(rad_to_deg(walked.angle_to(away))).override_failure_message(
 		"walked %.1f degrees off the straight way back" % rad_to_deg(walked.angle_to(away))).is_less(1.0)
-	var shots: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("Runner fires Rifle at Foe"))
-	assert_int(shots.size()).override_failure_message("the volley after the walk").is_equal(1 if shoots else 0)
+	assert_int(_volleys()).override_failure_message("the volley after the walk").is_equal(1 if shoots else 0)
