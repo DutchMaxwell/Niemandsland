@@ -105,7 +105,7 @@ func test_symmetric_objectives_stay_symmetric_and_on_the_board() -> void:
 	var grid_n: int = editor._calculate_grid_dimensions().x
 	var points: Array[Vector2] = []
 	for objective: Vector2 in editor.mission_objectives:
-		points.append(preview.call("board_point", objective, grid_n, Vector2(6, 4), board))
+		points.append(preview.call("board_point", objective + Vector2.ONE * grid_n * 1.5, grid_n, Vector2(6, 4), board))
 	var centre := board.get_center()
 	assert_float(points[0].distance_to(centre)).override_failure_message("centre mark %s, board centre %s" % [points[0], centre]) \
 		.is_less(0.01)

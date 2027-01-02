@@ -51,20 +51,19 @@ func test_the_three_tabs_show_one_symmetry_setting() -> void:
 
 func test_an_objective_comes_with_its_mirror_and_leaves_with_it() -> void:
 	_ed.point_symmetry_enabled = true
-	var p := _centre() + Vector2(-10, -6)
-	_ed._toggle_objective_at_position(p)
+	_ed._toggle_objective_at_position(Vector2(-10, -6))
 	assert_int(_ed.mission_objectives.size()).is_equal(2)
-	assert_bool(_ed.mission_objectives[1].is_equal_approx(_centre() + Vector2(10, 6))).is_true()
-	_ed._toggle_objective_at_position(_centre() + Vector2(10, 6))  # removing the mirror removes the pair
+	assert_bool(_ed.mission_objectives[1].is_equal_approx(Vector2(10, 6))).is_true()
+	_ed._toggle_objective_at_position(Vector2(10, 6))  # removing the mirror removes the pair
 	assert_int(_ed.mission_objectives.size()).is_equal(0)
 
 
 func test_an_objective_at_the_centre_is_not_doubled() -> void:
 	_ed.point_symmetry_enabled = true
-	_ed._toggle_objective_at_position(_centre())
+	_ed._toggle_objective_at_position(Vector2.ZERO)
 	assert_int(_ed.mission_objectives.size()) \
 		.override_failure_message("the centre objective was mirrored onto itself").is_equal(1)
-	_ed._toggle_objective_at_position(_centre())
+	_ed._toggle_objective_at_position(Vector2.ZERO)
 	assert_int(_ed.mission_objectives.size()).is_equal(0)
 
 

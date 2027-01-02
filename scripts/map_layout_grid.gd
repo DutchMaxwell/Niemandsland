@@ -738,8 +738,9 @@ func _draw_mission_objectives(grid_rect: Rect2, pixels_per_inch_x: float, pixels
 	var half_inches_x = grid_dims.x * 3.0 / 2.0
 	var half_inches_y = grid_dims.y * 3.0 / 2.0
 
-	# Helper to convert 1" coordinates to screen position
-	var inch_to_screen = func(inch_pos: Vector2) -> Vector2:
+	# Helper to convert table-centred 1" coordinates to screen position
+	var inch_to_screen = func(table_pos: Vector2) -> Vector2:
+		var inch_pos: Vector2 = map_layout.objective_inches(table_pos, true)
 		var local_x = (inch_pos.x - half_inches_x) * pixels_per_inch_x
 		var local_y = (inch_pos.y - half_inches_y) * pixels_per_inch_y
 		var cos_a = cos(angle_rad)

@@ -11,6 +11,7 @@ const TERRAIN_SECTIONS := {
 	"1.3": ["grid_cells"],
 	"1.5": ["placed_pieces", "free_cells", "free_walls"],
 	"1.6": ["placed_pieces", "free_cells", "free_walls"],
+	"1.7": ["placed_pieces", "free_cells", "free_walls"],
 }
 
 
@@ -40,7 +41,7 @@ static func encode(placed_pieces: Array, free_cells: Dictionary, free_walls: Arr
 			"role": str(wall.get("role", "full")),
 			"taper_dir": int(wall.get("taper_dir", -1)),
 		})
-	return {"version": "1.6", "placed_pieces": pieces, "free_cells": _cells_json(free_cells),
+	return {"version": "1.7", "placed_pieces": pieces, "free_cells": _cells_json(free_cells),
 		"free_walls": walls, "loaded_map": _loaded_map_json(loaded_map)}
 
 
@@ -72,7 +73,7 @@ static func decode(data: Variant) -> Dictionary:
 		if wall == null:
 			return {}
 		walls.append(wall)
-	var cells_key: String = "free_cells" if str(version) in ["1.5", "1.6"] else "grid_cells"
+	var cells_key: String = "free_cells" if str(version) in ["1.5", "1.6", "1.7"] else "grid_cells"
 	var cells: Variant = _cells(src[cells_key])
 	if cells == null:
 		return {}

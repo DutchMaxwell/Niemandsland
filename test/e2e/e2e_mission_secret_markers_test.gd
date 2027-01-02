@@ -114,7 +114,7 @@ func _human_defender_with_three_markers() -> Control:
 
 
 func _click_marker(editor: Control, index: int, offset := Vector2.ZERO) -> void:
-	var spot: Vector2 = editor.mission_objectives[index] + offset
+	var spot: Vector2 = editor.objective_inches(editor.mission_objectives[index] + offset, true)
 	var canvas_pos: Vector2 = editor.grid_container.get_global_transform() * editor._inch_to_screen_pos(spot)
 	E2EBoot.motion_canvas(get_viewport(), canvas_pos)
 	E2EBoot.click_canvas(get_viewport(), canvas_pos, true)

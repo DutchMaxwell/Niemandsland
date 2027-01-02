@@ -145,7 +145,7 @@ func test_clear_by_host_then_undo_keeps_the_owner(timeout := 120000) -> void:
 
 
 func test_same_place_other_owner_leaves_the_host_history(timeout := 120000) -> void:
-	_ed()._toggle_objective_at_position(_center_inches() + Vector2(12.0, 0.0))
+	_ed()._toggle_objective_at_position(Vector2(12.0, 0.0))
 	assert_int(_ed().mission_objectives.size()).is_equal(1)
 	var spot: Vector3 = _ed().get_objectives_for_overlay()[0]
 	_assert_table_markers([spot], [0], "host marker")
@@ -158,7 +158,7 @@ func test_same_place_other_owner_leaves_the_host_history(timeout := 120000) -> v
 
 
 func test_clear_table_retires_map_editor_history_so_undo_cannot_bring_markers_back(timeout := 120000) -> void:
-	_ed()._toggle_objective_at_position(_center_inches() + Vector2(12.0, 0.0))
+	_ed()._toggle_objective_at_position(Vector2(12.0, 0.0))
 	_ed().place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
 	assert_int(_ed()._undo_stack.size()).is_greater(0)
 	await MapHost.clear_table(_main)

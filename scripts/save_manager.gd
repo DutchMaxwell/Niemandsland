@@ -12,7 +12,7 @@ signal table_replacing
 ## Awaited before a load replaces the table, while the old one still stands.
 var before_table_replaced: Callable = Callable()
 
-const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embarked_in/cargo_unit_ids/embark_return_spots in unit_properties.
+const SAVE_VERSION = "1.8"  # 1.8: map objective markers are stored table-centred (1.7 -> 1.8 converts them).
 # RULE: whoever bumps SAVE_VERSION ships the matching SaveMigrations step + fixture test in the SAME
 # change — see scripts/save_migrations.gd for the chain and docs/ARCHITECTURE.md.
 ## Yield to the main loop every N object spawns during a load/army-receive so heavy GLB

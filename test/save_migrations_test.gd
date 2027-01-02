@@ -102,6 +102,21 @@ func test_real_shape_1_5_lifts_idempotently_and_preserves_content() -> void:
 	assert_int(int(state["object_counter"])).is_equal(60)
 
 
+func test_1_7_migrates_grid_origin_objectives_to_table_centred_with_the_turn() -> void:
+	var state := _fixture_1_5()
+	state["version"] = "1.7"
+	state["table"] = {
+		"size_feet": [6, 4],
+		"grid_rotation": 30.0,
+		"mission_objectives": [{"x": 45.0 + 10.0 * cos(deg_to_rad(-30.0)), "y": 45.0 + 10.0 * sin(deg_to_rad(-30.0))}],
+	}
+	var res := SaveMigrations.migrate(state)
+	assert_bool(bool(res["ok"])).is_true()
+	var marker: Dictionary = res["state"]["table"]["mission_objectives"][0]
+	assert_float(float(marker["x"])).is_equal_approx(10.0, 0.0001)
+	assert_float(float(marker["y"])).is_equal_approx(0.0, 0.0001)
+
+
 func test_1_4_lifts_through_the_whole_chain() -> void:
 	var state := _fixture_1_5()
 	state["version"] = "1.4"   # regiments-era save: no sandbox terrain, none of the later fields

@@ -783,7 +783,8 @@ func test_turning_back_after_a_live_marker_publish_sends_the_final_positions() -
 	_ed.rotation_slider.value = 0.0
 	await get_tree().process_frame
 	var host_final: Vector3 = _ed.get_objectives_for_overlay()[0]
-	assert_bool(host_final.is_equal_approx(turned)).override_failure_message("the test did not turn the grid back").is_false()
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("the test did not turn the grid back").is_equal(0.0)
+	assert_bool(host_final.is_equal_approx(turned)).override_failure_message("turning the grid back moved the marker").is_true()
 	MapHost.close_editor(_main)
 	await Boot.settle(get_tree())
 	var close_settings: Dictionary = _settings_sent(wire)[-1]
@@ -803,6 +804,76 @@ func test_turning_back_after_a_live_marker_publish_sends_the_final_positions() -
 	MapHost.remote_table_settings(_main, close_settings)
 	await Boot.settle(get_tree())
 	assert_bool((_main.terrain_overlay.get_objectives()[0] as Vector3).is_equal_approx(host_final)).override_failure_message("the guest kept the old turned position").is_true()
+
+
+func _assert_markers_on_table(world: Array, why: String) -> void:
+	var shown: Array = _main.terrain_overlay.get_objectives()
+	assert_int(shown.size()).override_failure_message("%s: marker count %d" % [why, shown.size()]).is_equal(world.size())
+	for i in range(mini(shown.size(), world.size())):
+		assert_bool((shown[i] as Vector3).is_equal_approx(world[i] as Vector3)).override_failure_message(
+			"%s: marker %d moved from %s to %s" % [why, i, str(world[i]), str(shown[i])]).is_true()
+
+
+## Turning the grid without touching the markers keeps them on their table place: on the editor's drawing,
+## through open and close untouched, with one piece placed, and with one Undo.
+func test_turning_the_grid_leaves_the_markers_on_the_table() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 6.0), Vector2(-14.0, 8.0)])
+	_ed._update_objectives_status()
+	var before: Array = _ed.get_objectives_for_overlay().duplicate()
+	_main.terrain_overlay.update_objectives(before)
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	var drawn: Array = _ed.get_objectives_for_overlay()
+	for i in range(before.size()):
+		assert_bool((drawn[i] as Vector3).is_equal_approx(before[i] as Vector3)).override_failure_message(
+			"the turn moved marker %d on the editor's drawing" % i).is_true()
+		var grid_inch: Vector2 = _ed.objective_inches(_ed.mission_objectives[i], true)
+		assert_float(grid_inch.distance_to(_ed._relic_world_to_inch(before[i] as Vector3))).override_failure_message(
+			"the drawing frame of marker %d disagrees with the table" % i).is_less(0.001)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	_assert_markers_on_table(before, "turn and close")
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	_assert_markers_on_table(before, "reopen and close untouched")
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	_assert_markers_on_table(before, "one piece placed")
+	MapHost.open_map(_main)
+	await Boot.settle(get_tree())
+	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
+	_ed.undo()
+	await get_tree().process_frame
+	MapHost.close_editor(_main)
+	await Boot.settle(get_tree())
+	_assert_markers_on_table(before, "one Undo")
+
+
+## A click on the turned grid places the marker at the clicked table spot (the one frame change there and back).
+func test_a_click_on_the_turned_grid_places_the_marker_at_the_clicked_table_spot() -> void:
+	await _open_offline()
+	_ed.rotation_slider.value = 30.0
+	await get_tree().process_frame
+	_ed._objectives_toggle_btn.button_pressed = true
+	var grid_inch := Vector2(57.0, 51.0)
+	var spot_in: Vector2 = _ed.objective_inches(grid_inch, false)
+	var at: Vector2 = (_ed.grid_container as Control).get_global_transform() * _ed._inch_to_screen_pos(grid_inch)
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	await get_tree().process_frame
+	var world: Array = _ed.get_objectives_for_overlay()
+	assert_int(world.size()).override_failure_message("the click on the turned grid placed %d markers" % world.size()).is_equal(1)
+	if world.size() == 1:
+		assert_bool((world[0] as Vector3).is_equal_approx(Vector3(spot_in.x * 0.0254, 0.0, spot_in.y * 0.0254))).override_failure_message(
+			"the click on the turned grid placed %s, expected %s in" % [str(world[0]), str(spot_in)]).is_true()
 
 
 ## A close after an in-play open (markers already in play) keeps each marker state as it stands, on both tables,
@@ -1471,7 +1542,7 @@ func _write_turned_map(rotation: float, cell: Vector2i = Vector2i(20, 20), table
 	for v: Vector2 in table_inches:
 		objs.append({"x": v.x, "y": v.y})
 	var data := {
-		"version": "1.6",
+		"version": "1.7",
 		"table_size": {"x": 6.0, "y": 4.0},
 		"grid_rotation": rotation,
 		"deployment_type": 0,

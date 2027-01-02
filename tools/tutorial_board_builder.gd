@@ -24,7 +24,7 @@ const DROP_SETTLE_S := 4.0
 const LAYOUT_SEED := 20260710  # freeze the autogen result; bump to reroll the layout
 const FRONT_LINE_DEPLOYMENT := 1  # MapLayout.DeploymentType.FRONT_LINE (12" long edges)
 const OBJECTIVE_MARKERS_INCHES: Array[Vector2] = [
-	Vector2(24.0, 42.0), Vector2(45.0, 45.0), Vector2(63.0, 45.0)]
+	Vector2(-21.0, -3.0), Vector2(0.0, 0.0), Vector2(18.0, 0.0)]
 # Deployment rows (6x4 ft table: x within ±0.915 m, z within ±0.61 m; 12" zone starts
 # at |z| >= 0.305). Player south, enemy north, two rows each.
 const P1_ROWS: Array = [[Vector3(-0.55, 0.0, 0.40), Vector3(0.0, 0.0, 0.40), Vector3(0.55, 0.0, 0.40)],

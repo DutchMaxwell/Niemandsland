@@ -92,13 +92,13 @@ func test_reported_table_editor_moves_only_the_two_buried_markers() -> void:
 	var lines := []
 	editor.objective_moved.connect(func(line): lines.append(line))
 	for p in [Vector2(-9, -7), Vector2(9, 7), Vector2(12, -6), Vector2(-12, 6)]:
-		editor._toggle_objective_at_position(centre + p)
+		editor._toggle_objective_at_position(p)
 	assert_int(lines.size()).is_equal(2)
 	assert_str(lines[0]).contains("Objective #1 moved 2.24\"")
 	assert_str(lines[1]).contains("Objective #2 moved 2.24\"")
 	var result := []
 	for p in editor.mission_objectives:
-		result.append(p - centre)
+		result.append(p)
 	assert_array(result).is_equal([Vector2(-10, -5), Vector2(10, 5), Vector2(12, -6), Vector2(-12, 6)])
 	editor.grid_container.free()
 	editor.free()

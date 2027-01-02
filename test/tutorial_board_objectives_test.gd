@@ -162,10 +162,19 @@ func test_the_board_builder_writes_the_same_three_markers() -> void:
 	var built: Array = []
 	for v in (configured if configured is Array else []):
 		built.append(Vector2((v as Vector2).x, (v as Vector2).y))
-	var board_markers := _markers(_board())
+	var board := _board()
+	var board_markers := _markers(board)
 	assert_int(board_markers.size()) \
 		.override_failure_message("the tutorial board carries no objective markers") \
 		.is_equal(3)
+	# The shipped board predates table-centred markers (migrated on load); compare in that frame.
+	var geo := _valid_center_and_size(board)
+	var center: Vector2 = geo["center"]
+	var table: Dictionary = board.get("table", {})
+	var turn := deg_to_rad(float(table.get("grid_rotation", 0.0)))
+	var expected: Array = []
+	for marker: Vector2 in board_markers:
+		expected.append((marker - center).rotated(turn))
 	assert_array(built) \
 		.override_failure_message("the board builder's objective list is missing or differs from the board") \
-		.is_equal(board_markers)
+		.is_equal(expected)

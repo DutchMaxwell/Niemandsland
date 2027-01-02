@@ -66,12 +66,12 @@ func test_ground_across_generated_boards(system: String, start: int, test_parame
 		editor.board_underlay = board
 		editor.mission_objectives.clear()
 		for click in CLICKS:
-			editor._toggle_objective_at_position(click + Vector2.ONE * n * 1.5)
+			editor._toggle_objective_at_position(click)
 		var routes := {"automatic": [], "fixed": Array(fixed), "editor": []}
 		for pos in stamp.positions:
 			routes.automatic.append(Vector2(pos[0], pos[1]))
 		for pos in editor.mission_objectives:
-			routes.editor.append(pos - Vector2.ONE * n * 1.5)
+			routes.editor.append(pos)
 		for route in routes:
 			if routes[route].size() != (stamp.count_roll if route == "automatic" else 4):
 				failures[route] += 1

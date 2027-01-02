@@ -77,6 +77,18 @@ func test_a_map_file_round_trips_a_tapered_wall_a_seeded_piece_and_a_turned_cont
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 
 
+func test_a_1_6_map_objective_converts_from_grid_origin_to_table_centred() -> void:
+	var path := "user://map_layout_codec_objective_1_6.json"
+	var data := _map_1_6()
+	data.grid_rotation = 30.0
+	data.mission_objectives = [{"x": 45.0 + 10.0 * cos(deg_to_rad(-30.0)), "y": 45.0 + 10.0 * sin(deg_to_rad(-30.0))}]
+	_write(path, data)
+	var ed := await _ed()
+	assert_bool(ed.load_layout(path)).is_true()
+	assert_vector(ed.mission_objectives[0]).is_equal_approx(Vector2(10.0, 0.0), Vector2.ONE * 0.0001)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 func test_a_1_3_file_reads_its_grid_cells_even_with_an_extra_free_cells() -> void:
 	var path := "user://map_layout_codec_1_3.json"
 	_write(path, {"version": "1.3", "table_size": {"x": 6, "y": 4}, "grid_rotation": 0.0, "deployment_type": 0,
@@ -89,7 +101,7 @@ func test_a_1_3_file_reads_its_grid_cells_even_with_an_extra_free_cells() -> voi
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
-func test_a_saved_map_file_is_version_1_6_with_the_source_model_fields() -> void:
+func test_a_saved_map_file_is_version_1_7_with_the_source_model_fields() -> void:
 	var ed := await _ed()
 	ed.free_cells[Vector2i(4, 4)] = FOREST
 	ed.place_prefab("wald_9x9", Vector2i(12, 12), 90, true, false)
@@ -99,7 +111,7 @@ func test_a_saved_map_file_is_version_1_6_with_the_source_model_fields() -> void
 	ed._rebuild_derived()
 	ed.save_layout(FILE)
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
-	assert_str(str(saved.get("version", ""))).is_equal("1.6")
+	assert_str(str(saved.get("version", ""))).is_equal("1.7")
 	var piece: Dictionary = saved.get("placed_pieces", [])[0]
 	assert_dict(piece).contains_keys(["prefab_key", "origin_x", "origin_y", "rotation", "flip", "seed"])
 	assert_str(str(piece.get("prefab_key", ""))).is_equal("wald_9x9")
@@ -200,7 +212,7 @@ func test_an_unknown_version_or_missing_terrain_section_is_refused_and_keeps_und
 	}
 	missing_1_5.erase("free_walls")
 	var broken_1_3 := {"version": "1.3", "table_size": {"x": 6, "y": 4}, "grid_cells": null, "free_cells": {}}
-	for data: Dictionary in [{}, {"version": "1.7", "terrain": []}, missing_1_5, broken_1_3]:
+	for data: Dictionary in [{}, {"version": "1.8", "terrain": []}, missing_1_5, broken_1_3]:
 		_write(FILE, data)
 		assert_bool(ed.load_layout(FILE)).override_failure_message("a non-map was loaded: %s" % [data]).is_false()
 		assert_dict(_state(ed)).override_failure_message("a refused load changed the map: %s" % [data]).is_equal(before)

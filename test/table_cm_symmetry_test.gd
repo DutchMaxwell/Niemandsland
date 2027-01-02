@@ -88,7 +88,7 @@ func test_every_size_lays_out_terrain_objectives_and_zones_point_symmetric_insid
 		var half: Vector2 = editor.table_size_feet * 6.0
 		# An objective near a corner comes with its partner; both land where the editor draws them.
 		var spot := centre - half + Vector2(4, 5)
-		editor._toggle_objective_at_position(spot)
+		editor._toggle_objective_at_position(spot - centre)
 		var objectives: Array[Vector3] = editor.get_objectives_for_overlay()
 		assert_int(objectives.size()).override_failure_message("%s: no mirrored objective" % label).is_equal(2)
 		if objectives.size() == 2:

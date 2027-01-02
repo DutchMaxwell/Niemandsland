@@ -207,8 +207,8 @@ var board_render: Texture2D = null:
 		if grid_container:
 			grid_container.queue_redraw()
 
-# Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
-var mission_objectives: Array[Vector2] = []  # Positions in inches
+# Mission objectives - positions stored in table-centred 1" coordinates (Vector2 for precision)
+var mission_objectives: Array[Vector2] = []  # Table-centred inches (world metres / 0.0254)
 var objectives_editing := false  # Whether we're in objective placement mode
 var _editing_for_question := false   # the defender question switched that mode on itself
 var relic_drop_active := false
@@ -2352,7 +2352,7 @@ func _end_custom_zone_drawing() -> void:
 func _place_defender_marker(screen_pos: Vector2) -> void:
 	var inch_pos := _get_inch_at_screen_pos(screen_pos)
 	if _is_valid_inch_pos(inch_pos):
-		_toggle_objective_at_position(inch_pos)
+		_toggle_objective_at_position(objective_inches(inch_pos, false))
 
 
 func _input(event: InputEvent) -> void:
@@ -2381,7 +2381,7 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			var pick_click: Vector2 = grid_container.get_global_transform_with_canvas().affine_inverse() * event.position
 			if Rect2(Vector2.ZERO, grid_container.size).has_point(pick_click):
-				try_marker_pick(_get_inch_at_screen_pos(event.position, false))
+				try_marker_pick(objective_inches(_get_inch_at_screen_pos(event.position, false), false))
 				get_viewport().set_input_as_handled()
 			return
 	if relic_drop_active:
@@ -2597,7 +2597,7 @@ func _paint_at_position(screen_pos: Vector2) -> void:
 	if objectives_editing:
 		var inch_pos = _get_inch_at_screen_pos(screen_pos)
 		if _is_valid_inch_pos(inch_pos):
-			_toggle_objective_at_position(inch_pos)
+			_toggle_objective_at_position(objective_inches(inch_pos, false))
 		return
 
 	# Wall placement mode
@@ -2929,7 +2929,7 @@ func _template_to_prefab(terrain_type: int, template: Vector2i) -> Dictionary:
 ## Save current layout to file
 func save_layout(file_path: String) -> void:
 	var data = {
-		"version": "1.6",  # v1.6: the source model through MapPieceData
+		"version": "1.7",  # v1.7: table-centred objective markers
 		"table_size": {"x": table_size_feet.x, "y": table_size_feet.y},
 		"grid_rotation": grid_rotation_degrees,
 		"deployment_type": deployment_type,
@@ -3079,10 +3079,12 @@ func load_layout(file_path: String) -> bool:
 				custom_zone_vertices_p2.append(Vector2(float(v.x), float(v.y)))
 
 	# Load mission objectives (1" coordinates)
+	var table_centred := str(data.get("version", "")) == "1.7"
 	mission_objectives.clear()
 	if data.has("mission_objectives"):
 		for obj in data.mission_objectives:
-			mission_objectives.append(Vector2(float(obj.x), float(obj.y)))
+			var p := Vector2(float(obj.x), float(obj.y))
+			mission_objectives.append(p if table_centred else objective_inches(p, false))
 	_update_objectives_status()
 
 	# Update visibility toggle based on deployment type
@@ -3485,23 +3487,26 @@ func try_marker_pick(inch_pos: Vector2) -> bool:
 
 const OBJECTIVE_SNAP_TOLERANCE := 1.5  # Inches - how close to click to remove an objective
 
-## Keep the same table centre for the click, existing markers and custom zones.
+## Snap a table-centred objective at the click; the core works in grid-local table-centred inches.
 func _add_objective(inch_pos: Vector2) -> void:
 	var centre := _get_mirrored_cell(Vector2.ZERO) / 2.0
-	var relative := func(p: Vector2) -> Array: return [p.x - centre.x, p.y - centre.y]
+	var zone_relative := func(p: Vector2) -> Array: return [p.x - centre.x, p.y - centre.y]
+	var relative := func(p: Vector2) -> Array:
+		var g: Vector2 = objective_inches(p, true) - centre
+		return [g.x, g.y]
 	var size_in := table_size_feet * 12.0
 	var style := {}
 	if deployment_type == DeploymentType.FRONT_LINE:
 		style = DeploymentCatalog.get_style("front_line", size_in)
 	elif deployment_type == DeploymentType.CUSTOM:
-		style = {"zones": {"1": [custom_zone_vertices_p1.map(relative)], "2": [custom_zone_vertices_p2.map(relative)]}}
+		style = {"zones": {"1": [custom_zone_vertices_p1.map(zone_relative)], "2": [custom_zone_vertices_p2.map(zone_relative)]}}
 	var query := {"board": board_underlay, "cells": GeneratedBoard.marker_grid(grid_cells), "style": style,
 		"n": _calculate_grid_dimensions().x, "placed": mission_objectives.map(relative)}
 	var core := ClassDB.instantiate("NmlCore") as Object
-	var snap: Dictionary = core.call("objective_snap", JSON.stringify(query), inch_pos - centre, size_in,
+	var snap: Dictionary = core.call("objective_snap", JSON.stringify(query), objective_inches(inch_pos, true) - centre, size_in,
 		point_symmetry_enabled and not _is_own_mirror(inch_pos))
 	for point: Vector2 in snap.positions:
-		mission_objectives.append(point + centre)
+		mission_objectives.append(objective_inches(point + centre, false))
 	for line: String in snap.log:
 		if objective_moved.has_connections():
 			objective_moved.emit(line)
@@ -3520,7 +3525,7 @@ func _toggle_objective_at_position(inch_pos: Vector2) -> void:
 		var removed: Vector2 = mission_objectives[existing_idx]
 		mission_objectives.remove_at(existing_idx)
 		if point_symmetry_enabled and not _is_own_mirror(removed):
-			var mirrored_idx = _find_objective_near_position(_get_mirrored_cell(removed))
+			var mirrored_idx = _find_objective_near_position(-removed)
 			if mirrored_idx >= 0:
 				mission_objectives.remove_at(mirrored_idx)
 	else:
@@ -3535,7 +3540,7 @@ func _toggle_objective_at_position(inch_pos: Vector2) -> void:
 
 ## True when the point-symmetric mirror of an objective at inch_pos would sit on it (the table centre).
 func _is_own_mirror(inch_pos: Vector2) -> bool:
-	return _get_mirrored_cell(inch_pos).distance_to(inch_pos) < OBJECTIVE_SNAP_TOLERANCE
+	return (-inch_pos).distance_to(inch_pos) < OBJECTIVE_SNAP_TOLERANCE
 
 
 ## Find index of objective near the given position, returns -1 if none found
@@ -3546,42 +3551,33 @@ func _find_objective_near_position(inch_pos: Vector2) -> int:
 	return -1
 
 
-## Get objectives for 3D overlay rendering
+## The one frame change for objective marks: table-centred inches (the table's place) <-> grid-origin
+## inches (the frame of the grid drawing and of a click).
+func objective_inches(pos: Vector2, to_grid: bool) -> Vector2:
+	var valid_range = _get_valid_cell_range()
+	var centre := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
+		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
+	var turn := deg_to_rad(grid_rotation_degrees)
+	return pos.rotated(-turn) + centre if to_grid else (pos - centre).rotated(turn)
+
+
+## Get objectives for 3D overlay rendering. Markers live in table-centred inches; the overlay is
+## the same frame in world metres.
 func get_objectives_for_overlay() -> Array[Vector3]:
 	var result: Array[Vector3] = []
-	var valid_range = _get_valid_cell_range()
-	var inch_to_meters = 0.0254
-
-	# Calculate table center in 1" coordinates
-	var table_center_x = (valid_range.position.x + valid_range.size.x / 2.0) * 3.0
-	var table_center_y = (valid_range.position.y + valid_range.size.y / 2.0) * 3.0
-
 	for obj_pos in mission_objectives:
-		var local_x = (obj_pos.x - table_center_x) * inch_to_meters
-		var local_z = (obj_pos.y - table_center_y) * inch_to_meters
-
-		# Apply grid rotation
-		var rotation_rad = deg_to_rad(grid_rotation_degrees)
-		var world_x = local_x * cos(rotation_rad) - local_z * sin(rotation_rad)
-		var world_z = local_x * sin(rotation_rad) + local_z * cos(rotation_rad)
-
-		result.append(Vector3(world_x, 0.0, world_z))
-
+		result.append(Vector3(obj_pos.x * INCHES_TO_METERS, 0.0, obj_pos.y * INCHES_TO_METERS))
 	return result
 
 
-## Inverse of get_objectives_for_overlay: adopt markers given in TABLE-CENTRED inches (the frame the mission
-## catalog resolves in; a table-centred inch is a world metre / 0.0254) as this editor's grid-origin list.
-## The editor owns the objective list — the window close, the save and the multiplayer sync all read it —
-## so a mission's markers have to live here too, not only on the overlay (audit S6-U1).
+## Adopt markers given in TABLE-CENTRED inches (the frame the mission catalog resolves in; a table-centred inch
+## is a world metre / 0.0254) as this editor's list. The editor owns the objective list — the window close, the
+## save and the multiplayer sync all read it — so a mission's markers have to live here too, not only on the
+## overlay (audit S6-U1).
 func set_objectives_from_table_inches(table_inches: Array, owners: Array = []) -> void:
-	var valid_range = _get_valid_cell_range()
-	var center := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
-	var unrotate := -deg_to_rad(grid_rotation_degrees)
 	var converted: Array[Vector2] = []
 	for p in table_inches:
-		converted.append((p as Vector2).rotated(unrotate) + center)
+		converted.append(p as Vector2)
 	var live_owners: Array = objective_owners_provider.call() if objective_owners_provider.is_valid() else []
 	if converted != mission_objectives or (not owners.is_empty() and owners != live_owners):
 		for steps: Array in [_undo_stack, _redo_stack]:
