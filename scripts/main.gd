@@ -14213,17 +14213,16 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 		var owner := unit_owner_slot((u as GameUnit).unit_properties)
 		if owner > 0 and not human_passed.has(owner):
 			(by_owner.get_or_add(owner, []) as Array).append(u)
-	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
-		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
-	ctx["missed"] = by_owner.size() > seats.size()
-	for owner: int in by_owner:
-		if not seats.has(owner):
-			_ambush_unanswered(owner, by_owner[owner])
+	var seats: Array = by_owner.keys()
 	seats.sort()
 	if seats.size() > 1 and seats.has(ctx["last_placer"]):
 		seats.erase(ctx["last_placer"])
 		seats.append(ctx["last_placer"])
 	for owner: int in seats:
+		if owner != _local_slot() and _solo_peer_for_slot(owner) == 0:   # away when their offer comes: none further this round
+			_ambush_unanswered(owner, by_owner[owner])
+			human_passed[owner] = true
+			continue
 		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, int(ctx["last_placer"]), human_passed)
 		_set_ambush_placing(owner)
 		var placed: Array = []
@@ -14232,12 +14231,9 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 			if generation != _ambush_generation:
 				return []
 		else:
-			var answered := await _ask_ambush_owner(owner, round_number, by_owner[owner])
+			await _ask_ambush_owner(owner, round_number, by_owner[owner])   # unanswered: nothing of it arrived
 			if generation != _ambush_generation:
 				return []
-			if not answered:
-				ctx["missed"] = true
-				continue
 			placed = (by_owner[owner] as Array).filter(func(u: GameUnit) -> bool:
 				return not SoloController.unit_in_reserve(u) and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
 		if not placed.is_empty():
@@ -14277,7 +14273,6 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	var last_activator: int = ai_side if _solo_ai_took_last_activation else hu_side
 	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
-	var hu_missed := false
 	var coop_ctx := {"last_placer": int(open.get("last_human_placer", 0)), "human_passed": open.get("human_passed", {}), "passed": passed}
 	while true:
 		if generation != _ambush_generation:
@@ -14299,10 +14294,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 			last = slot
 			if unit == null:
 				passed[ai_side] = true   # no legal spot for any AI reserve right now
-				if hu_missed:
-					passed[hu_side] = true
 			else:
-				hu_missed = false
 				if _scenario_mode:
 					lesson_placement_result.emit("ambush", unit, {})
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
@@ -14321,11 +14313,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
 			last = slot
 			if placed.is_empty():
-				if is_coop_table() and bool(coop_ctx.get("missed", false)) \
-						and not hu_missed and not bool(step.get("alone", false)):
-					hu_missed = true
-				else:
-					passed[hu_side] = true   # "None this round — keep waiting"
+				passed[hu_side] = true   # "None this round — keep waiting", or every partner's offer has ended
 			elif bool(step["refresh_blockers"]):
 				occupied = solo_controller.occupied_from_live_bases()
 				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
@@ -21603,6 +21591,26 @@ func _place_editor_markers_neutral(world_objectives: Array, restored_owners: Arr
 	terrain_overlay.update_objectives(world_objectives, owners)
 	_broadcast_objectives_list()
 
+## Keep the mission's per-marker metadata with the markers the map editor left, by position.
+func _sync_mission_markers_to_objectives(old_world: Array, new_world: Array) -> void:
+	if opr_army_manager == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return
+	if SoloController.mission_markers.is_empty():
+		return
+	var spec: Dictionary = (MissionCatalog.get_mission(_solo_mission_id).get("markers", {}) as Dictionary).duplicate() \
+		if not _solo_mission_id.is_empty() else {}
+	spec["count"] = 1
+	var fresh: Array = SoloController.marker_metadata(spec)
+	if fresh.is_empty():
+		return
+	var old_markers: Array = SoloController.mission_markers
+	var kept: Array = []
+	for pos: Variant in new_world:
+		var idx: int = terrain_overlay.objective_index_near(old_world, pos as Vector3)
+		kept.append(old_markers[idx] if idx >= 0 and idx < old_markers.size() else (fresh[0] as Dictionary).duplicate(true))
+	if kept != old_markers:
+		SoloController.mission_markers = kept
+
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
 	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"): return
@@ -21610,6 +21618,7 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
+	_sync_mission_markers_to_objectives(old_world, world_objectives)
 	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
 	if not _is_guest_of_room() and map_layout_editor != null and map_layout_editor.visible and not _map_editor_opened_locked:
 		_place_editor_markers_neutral(world_objectives, restored if restored is Array else [])
