@@ -600,11 +600,24 @@ static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: flo
 ## The members' start rolls of one activation, a row each: all of them or, where the row limit would cut them, none. One bearer
 ## alone on record would replay the other one without his inches and keep a fresh roll from him.
 static func traced_rolls(act: int, own: Dictionary) -> void:
-	if _dump_stream() != null and _header_written and _count + own.size() > _max:
-		push_warning("AiActRecorder: the %d start rolls of act %d do not fit under the row limit, none recorded" % [own.size(), act])
+	if not _rows_fit(act, own.size(), "start rolls"):
 		return
 	for key in own:
 		traced(act, "bounding_d3", [], int(own[key]), float(own[key]), str(key))
+
+
+static func _rows_fit(act: int, rows: int, what: String) -> bool:
+	if _dump_stream() == null or not _header_written or _count + rows <= _max:
+		return true
+	push_warning("AiActRecorder: the %d %s of act %d do not fit under the row limit, none recorded" % [rows, what, act])
+	return false
+
+
+## The members of a joined unit (`keys`) that were set down before the attack, a row each, all or none as above. Without them a replay sets
+## down everybody who may go (the core's `placement::CHOSEN`).
+static func placed_members(act: int, keys: Array) -> void:
+	for key in keys if _rows_fit(act, keys.size(), "placed members") else []:
+		traced(act, "placed", [], 0, 0.0, str(key))
 
 
 ## AI-G4 H1a (rules 3.6, EPOCH_73_V36): the units the activation's CAST LEG changed (and, from the activation's start,
