@@ -614,10 +614,10 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 		print("[SaveManager] migrated save from version %s to %s" % [result["migrated_from"], SAVE_VERSION])
 	# From the clear to the last rebuild step the load holds the restore lock: the autosave gate reads it, and a
 	# running restore (an army arriving from a peer) finishes before this load clears the table. A refused file
-	# returned above and never takes it. A connection drop may supersede the lock (reset_restore_lock); a host's
-	# own file load still finishes, because nobody else rebuilds a host's table, and end_restore then leaves the
-	# lock to whoever holds it now.
+	# returned above and never takes it. A lost link stops nothing of a file, so the load keeps its lock then, as an
+	# import does: the next file and the table for a returning guest wait until this one stands.
 	held.append(await begin_restore())
+	_finishing_army = held[0]
 	# Only player-initiated loads need downloads. Use the validated, migrated data once,
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
@@ -1007,13 +1007,13 @@ func _deserialize_object(data: Dictionary, generation: int = -1, wanted := Calla
 	return false
 
 
+var _models_missed := {}   # the addresses already warned about
+
+
 ## Spawn a TTS object from saved data
 func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	var mesh_url = data.get("tts_mesh_url", "")
 	var diffuse_url = data.get("tts_diffuse_url", "")
-
-	if mesh_url.is_empty():
-		return null
 
 	# Check if we have this in cache already
 	var dm = TTSDownloadManager.new()
@@ -1024,33 +1024,16 @@ func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	if not diffuse_url.is_empty():
 		texture_path = dm.find_cached_file(diffuse_url, false)
 
-	if mesh_path.is_empty():
-		# Need to download - queue it
-		dm.queue_download(mesh_url, true)
-		if not diffuse_url.is_empty():
-			dm.queue_download(diffuse_url, false)
-
-		# Wait for downloads
-		await dm.all_downloads_completed
-
-		mesh_path = dm.find_cached_file(mesh_url, true)
-		if not diffuse_url.is_empty():
-			texture_path = dm.find_cached_file(diffuse_url, false)
-
 	dm.queue_free()
 
-	if mesh_path.is_empty():
-		push_warning("Failed to get mesh for TTS object")
-		return null
-
-	# Load the model
-	var model = object_manager._load_obj_model(mesh_path, texture_path, true)
-	if not model:
-		return null
-
-	# Scale it (TTS units to meters)
-	var tts_scale = 0.0254
-	model.scale = Vector3(tts_scale, tts_scale, tts_scale)
+	# Load the model. Nothing fetches one that is not in the cache: then the bare base stands, so that every table and the next
+	# save hold the same piece.
+	var model: Node3D = null
+	if not mesh_path.is_empty():
+		model = object_manager._load_obj_model(mesh_path, texture_path, true)
+	if model == null and not _models_missed.has(mesh_url):
+		_models_missed[mesh_url] = true
+		push_warning("No model in the cache for '%s': its bare base stands" % mesh_url)
 
 	# Create wrapper
 	object_manager._object_counter += 1
@@ -1063,8 +1046,11 @@ func _spawn_tts_object(data: Dictionary, position: Vector3) -> Node3D:
 	wrapper.add_to_group("tts_import")
 
 	# Position model on base
-	model.position.y = 0.003
-	wrapper.add_child(model)
+	if model != null:
+		var tts_scale = 0.0254   # TTS units to meters
+		model.scale = Vector3(tts_scale, tts_scale, tts_scale)
+		model.position.y = 0.003
+		wrapper.add_child(model)
 
 	# Add base
 	var base = object_manager._create_miniature_base()
@@ -1183,9 +1169,14 @@ var _putting_back := false   # the lock is free, but load_completed is still bei
 
 enum Restore { TABLE, IMPORT, RECEIVE }
 var _restore_kind := Restore.TABLE
-# Local imports and fully downloaded armies keep placing models after a loss.
+# Local imports, fully downloaded armies and loaded files keep placing models after a loss.
 # Keep their lock so a returning guest sees the last model and markers.
 var _finishing_army := -1
+
+
+# For a receive that was given up while it waited: always superseded, so it builds nothing and frees nobody's lock. The number
+# it came with may still belong to a file or a list that goes on building.
+const NOT_HELD := -2
 
 
 func building_army() -> bool:
@@ -1193,13 +1184,13 @@ func building_army() -> bool:
 
 
 ## Acquire the restore lock — await until any in-flight restore finishes, then claim it.
-## Returns the lock GENERATION the caller now holds (see restore_superseded).
+## Returns the lock GENERATION the caller now holds (see restore_superseded), or NOT_HELD.
 func begin_restore(kind := Restore.TABLE) -> int:
 	var connection := _restore_generation
 	while _restore_in_flight or _putting_back:
 		await _restore_unlocked
 		if kind == Restore.RECEIVE and connection != _restore_generation:
-			return connection   # a stale receive cannot claim the new connection
+			return NOT_HELD   # a stale receive cannot claim the new connection
 	_restore_kind = kind
 	if kind == Restore.IMPORT:
 		_finishing_army = _restore_generation
@@ -1209,7 +1200,7 @@ func begin_restore(kind := Restore.TABLE) -> int:
 ## Release the restore lock. Idempotent: safe to call on any exit path / more than once. A holder
 ## whose `generation` was superseded by a connection drop does NOT release — the re-sync holds it now.
 func end_restore(generation: int = -1) -> void:
-	if generation >= 0 and restore_superseded(generation):
+	if generation != -1 and restore_superseded(generation):
 		return
 	_finishing_army = -1
 	_restore_in_flight = false
