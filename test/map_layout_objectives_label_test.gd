@@ -82,4 +82,4 @@ func test_a_click_before_the_grid_has_its_size_places_nothing() -> void:
 	await get_tree().process_frame
 	_click(ed, ed.grid_container.get_global_rect().get_center())
 	assert_int(ed.mission_objectives.size()).is_equal(1)
-	assert_bool(ed._is_valid_inch_pos(ed.objective_inches(ed.mission_objectives[0], true))).is_true()
+	assert_bool(ed._is_valid_inch_pos(ed.table_to_grid_inches(ed.mission_objectives[0]))).is_true()

@@ -12,7 +12,7 @@ signal table_replacing
 ## Awaited before a load replaces the table, while the old one still stands.
 var before_table_replaced: Callable = Callable()
 
-const SAVE_VERSION = "1.8"  # 1.8: map objective markers are stored table-centred (1.7 -> 1.8 converts them).
+const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embarked_in/cargo_unit_ids/embark_return_spots in unit_properties.
 # RULE: whoever bumps SAVE_VERSION ships the matching SaveMigrations step + fixture test in the SAME
 # change — see scripts/save_migrations.gd for the chain and docs/ARCHITECTURE.md.
 ## Yield to the main loop every N object spawns during a load/army-receive so heavy GLB
@@ -201,7 +201,7 @@ func _serialize_table() -> Dictionary:
 		if terrain_overlay and terrain_overlay.has_method("get_objective_owners"):
 			obj_owners = terrain_overlay.get_objective_owners()
 		for i in range(map_layout_editor.mission_objectives.size()):
-			var obj = map_layout_editor.mission_objectives[i]
+			var obj: Vector2 = map_layout_editor.table_to_grid_inches(map_layout_editor.mission_objectives[i])
 			var owner_id := int(obj_owners[i]) if i < obj_owners.size() else 0
 			objectives.append({"x": obj.x, "y": obj.y, "owner": owner_id})
 		data["mission_objectives"] = objectives
@@ -811,6 +811,8 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 		map_layout_editor.deployment_type = deployment_type
 		map_layout_editor.custom_zone_vertices_p1 = custom_p1
 		map_layout_editor.custom_zone_vertices_p2 = custom_p2
+		for i in range(objectives.size()):
+			objectives[i] = map_layout_editor.grid_to_table_inches(objectives[i])
 		map_layout_editor.mission_objectives = objectives
 
 	# Apply to 3D terrain overlay

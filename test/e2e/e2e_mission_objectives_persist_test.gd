@@ -127,3 +127,73 @@ func test_a_saved_mission_game_loads_with_its_markers_and_owners() -> void:
 
 	_assert_markers_kept(before, [1, 2], "the save/load round trip")
 	await E2EBoot.settle(get_tree())
+
+
+## The grid-origin inch numbers the old editor and today's file write for a table-centred marker:
+## the turned grid frame has its origin at the centre of the square grid that covers the table.
+func _old_grid_marker(table_pos: Vector2, rotation_deg: float) -> Vector2:
+	var size: Vector2 = _main.map_layout_editor.table_size_feet
+	var diagonal := sqrt(size.x * size.x + size.y * size.y) * 12.0
+	var cells := int(ceil(diagonal / 3.0))
+	if cells % 2 != 0:
+		cells += 1
+	return table_pos.rotated(-deg_to_rad(rotation_deg)) + Vector2.ONE * cells * 1.5
+
+
+## (a) A marker placed on a 30-degree grid survives a table save and load on the same table spot,
+## and the file keeps the grid-frame numbers main writes for that picture.
+func test_a_a_turned_grid_marker_saves_in_the_grid_frame_and_loads_on_the_same_table_spot() -> void:
+	var ed = _main.map_layout_editor
+	ed.grid_rotation_degrees = 30.0
+	ed.set_objectives_from_table_inches([Vector2(10.0, 5.0)])
+	var before: Array = ed.get_objectives_for_overlay()
+	assert_int(before.size()).is_equal(1)
+	var expected_grid := _old_grid_marker(Vector2(10.0, 5.0), 30.0)
+	var path := "user://e2e_turned_grid_save_%d.nml" % Time.get_ticks_usec()
+	_tmp_saves.append(path)
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	assert_str(str(raw.get("version", ""))).is_equal("1.7")
+	var table: Dictionary = raw.get("table", {})
+	assert_float(float(table.get("grid_rotation", 0.0))).is_equal_approx(30.0, 0.0001)
+	var saved: Array = table.get("mission_objectives", [])
+	assert_int(saved.size()).is_equal(1)
+	if saved.size() == 1:
+		assert_float(float(saved[0].get("x", 0.0))).is_equal_approx(expected_grid.x, 0.0001)
+		assert_float(float(saved[0].get("y", 0.0))).is_equal_approx(expected_grid.y, 0.0001)
+
+	ed.mission_objectives.clear()
+	_main.terrain_overlay.update_objectives([])
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	await E2EBoot.settle(get_tree())
+	assert_float(ed.grid_rotation_degrees).is_equal_approx(30.0, 0.0001)
+	assert_int(ed.mission_objectives.size()).is_equal(1)
+	if ed.mission_objectives.size() == 1:
+		assert_vector(ed.mission_objectives[0]).is_equal_approx(Vector2(10.0, 5.0), Vector2.ONE * 0.0001)
+	_assert_markers_kept(before, [0], "a table save/load on a 30-degree grid")
+
+
+## (c) A 1.7 save written by main on a turned grid keeps the grid-frame marker numbers; loading it
+## puts the marker on the table spot where main showed it.
+func test_c_a_1_7_save_with_a_turned_grid_loads_its_markers_where_main_showed_them() -> void:
+	var ed = _main.map_layout_editor
+	ed.grid_rotation_degrees = 30.0
+	ed.set_objectives_from_table_inches([])
+	var path := "user://e2e_turned_grid_legacy_%d.nml" % Time.get_ticks_usec()
+	_tmp_saves.append(path)
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	assert_str(str(state.get("version", ""))).is_equal("1.7")
+	var grid_pos := _old_grid_marker(Vector2(10.0, 5.0), 30.0)
+	state["table"]["mission_objectives"] = [{"x": grid_pos.x, "y": grid_pos.y, "owner": 0}]
+	assert_int(_main.save_manager.save_state_to_file(state, path)).is_equal(OK)
+
+	assert_int(await _main.save_manager.load_game(path)).is_equal(OK)
+	await E2EBoot.settle(get_tree())
+	assert_float(ed.grid_rotation_degrees).is_equal_approx(30.0, 0.0001)
+	assert_int(ed.mission_objectives.size()).is_equal(1)
+	if ed.mission_objectives.size() == 1:
+		assert_vector(ed.mission_objectives[0]).is_equal_approx(Vector2(10.0, 5.0), Vector2.ONE * 0.0001)
+	var world: Array = _main.terrain_overlay.get_objectives()
+	assert_int(world.size()).is_equal(1)
+	if world.size() == 1:
+		assert_bool((world[0] as Vector3).is_equal_approx(Vector3(10.0 * 0.0254, 0.0, 5.0 * 0.0254))) 			.override_failure_message("a 1.7 turned-grid save showed its marker at %s instead of the table spot" % str(world[0])) 			.is_true()

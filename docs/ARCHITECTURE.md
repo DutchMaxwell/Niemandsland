@@ -352,10 +352,9 @@ which re-applies the pooled-wound counter so model alive/dead states + the bound
 wound token are restored exactly. Transport embark state (`embarked_in` /
 `cargo_unit_ids` / `embark_return_spots`) rides in `unit_properties` (`transport_state.gd`).
 
-**Versioned migration.** `save_manager.gd` stamps a `SAVE_VERSION` (currently **1.8**).
+**Versioned migration.** `save_manager.gd` stamps a `SAVE_VERSION` (currently **1.7**).
 `save_migrations.gd` (`SaveMigrations`) lifts an older file forward step by step —
-`1.4 → 1.5 → 1.6 → 1.7 → 1.8` (1.7 = the Transport(X) embark state above; 1.8 = table-centred
-mission objective markers). Pre-alpha formats
+`1.4 → 1.5 → 1.6 → 1.7` (1.7 = the Transport(X) embark state above). Pre-alpha formats
 below `OLDEST_SUPPORTED` (`1.4`) are refused with a message; a newer-than-current file is
 refused too. **Standing rule:** whoever bumps `SAVE_VERSION` ships the matching migration
 step **and** a fixture test in the same change.

@@ -48,9 +48,6 @@ static func migrate(state: Dictionary) -> Dictionary:
 			"1.6":
 				migrated = _migrate_1_6_to_1_7(migrated)
 				from = "1.7"
-			"1.7":
-				migrated = _migrate_1_7_to_1_8(migrated)
-				from = "1.8"
 			_:
 				return _fail("No migration step from save version \"%s\" — this is a bug, please report it." % from)
 	migrated["version"] = current
@@ -196,31 +193,4 @@ static func _fail(message: String) -> Dictionary:
 ## embarked units (the keys live inside unit_properties and default to absent). Nothing to
 ## transform; the step exists so the chain is explicit.
 static func _migrate_1_6_to_1_7(state: Dictionary) -> Dictionary:
-	return state
-
-
-## 1.7 -> 1.8: mission objective markers moved from grid-origin to table-centred inches.
-static func _migrate_1_7_to_1_8(state: Dictionary) -> Dictionary:
-	var table: Variant = state.get("table")
-	if not table is Dictionary or not table.has("mission_objectives"):
-		return state
-	var feet: Variant = table.get("size_feet")
-	if not feet is Array or feet.size() < 2:
-		return state
-	var size := Vector2(float(feet[0]), float(feet[1]))
-	var dim := int(ceil(sqrt(pow(size.x * 12.0, 2) + pow(size.y * 12.0, 2)) / 3.0))
-	if dim % 2 != 0:
-		dim += 1
-	var half := int(dim / 2.0)
-	var min_x := maxi(0, half - floori(size.x * 2.0 + 0.0001))
-	var min_y := maxi(0, half - floori(size.y * 2.0 + 0.0001))
-	var max_x := mini(dim - 1, half + floori(size.x * 2.0 + 0.0001) - 1)
-	var max_y := mini(dim - 1, half + floori(size.y * 2.0 + 0.0001) - 1)
-	var centre := Vector2(min_x + max_x + 1, min_y + max_y + 1) * 1.5
-	var turn := deg_to_rad(float(table.get("grid_rotation", 0.0)))
-	for obj in table["mission_objectives"]:
-		if obj is Dictionary:
-			var p := (Vector2(float(obj.get("x", 0)), float(obj.get("y", 0))) - centre).rotated(turn)
-			obj["x"] = p.x
-			obj["y"] = p.y
 	return state

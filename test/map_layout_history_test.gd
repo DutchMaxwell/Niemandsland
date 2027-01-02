@@ -33,7 +33,7 @@ func _layout(rotation: float, deployment: int, p1: Array, origin: Vector2i, rota
 	for v: Vector2 in objectives:
 		objs.append({"x": v.x, "y": v.y})
 	return {
-		"version": "1.7",
+		"version": "1.6",
 		"table_size": {"x": 6.0, "y": 4.0},
 		"grid_rotation": rotation,
 		"deployment_type": deployment,

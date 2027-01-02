@@ -829,7 +829,7 @@ func test_turning_the_grid_leaves_the_markers_on_the_table() -> void:
 	for i in range(before.size()):
 		assert_bool((drawn[i] as Vector3).is_equal_approx(before[i] as Vector3)).override_failure_message(
 			"the turn moved marker %d on the editor's drawing" % i).is_true()
-		var grid_inch: Vector2 = _ed.objective_inches(_ed.mission_objectives[i], true)
+		var grid_inch: Vector2 = _ed.table_to_grid_inches(_ed.mission_objectives[i])
 		assert_float(grid_inch.distance_to(_ed._relic_world_to_inch(before[i] as Vector3))).override_failure_message(
 			"the drawing frame of marker %d disagrees with the table" % i).is_less(0.001)
 	MapHost.close_editor(_main)
@@ -863,7 +863,7 @@ func test_a_click_on_the_turned_grid_places_the_marker_at_the_clicked_table_spot
 	await get_tree().process_frame
 	_ed._objectives_toggle_btn.button_pressed = true
 	var grid_inch := Vector2(57.0, 51.0)
-	var spot_in: Vector2 = _ed.objective_inches(grid_inch, false)
+	var spot_in: Vector2 = _ed.grid_to_table_inches(grid_inch)
 	var at: Vector2 = (_ed.grid_container as Control).get_global_transform() * _ed._inch_to_screen_pos(grid_inch)
 	_point_at(at)
 	Boot.click_canvas(_main.get_viewport(), at, true)
@@ -1540,9 +1540,10 @@ func test_a_new_guest_marker_starts_neutral_and_travels_without_an_owner() -> vo
 func _write_turned_map(rotation: float, cell: Vector2i = Vector2i(20, 20), table_inches: Array = []) -> void:
 	var objs: Array = []
 	for v: Vector2 in table_inches:
-		objs.append({"x": v.x, "y": v.y})
+		var g := v.rotated(-deg_to_rad(rotation)) + Vector2(45.0, 45.0)
+		objs.append({"x": g.x, "y": g.y})
 	var data := {
-		"version": "1.7",
+		"version": "1.6",
 		"table_size": {"x": 6.0, "y": 4.0},
 		"grid_rotation": rotation,
 		"deployment_type": 0,

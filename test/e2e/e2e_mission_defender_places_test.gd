@@ -60,7 +60,7 @@ func _click_table_spot(editor: Control, x_in: float, z_in: float) -> void:
 
 
 func _click_marker(editor: Control, index: int) -> void:
-	var spot: Vector2 = editor.objective_inches(editor.mission_objectives[index], true)
+	var spot: Vector2 = editor.table_to_grid_inches(editor.mission_objectives[index])
 	var canvas_pos: Vector2 = editor.grid_container.get_global_transform() * editor._inch_to_screen_pos(spot)
 	E2EBoot.motion_canvas(get_viewport(), canvas_pos)
 	E2EBoot.click_canvas(get_viewport(), canvas_pos, true)

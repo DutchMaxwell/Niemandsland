@@ -335,8 +335,9 @@ func test_serialize_table_includes_objectives() -> void:
 
 	assert_that(table_data.has("mission_objectives")).is_true()
 	assert_that(table_data.mission_objectives.size()).is_equal(2)
-	assert_that(table_data.mission_objectives[0].x).is_equal(12.0)
-	assert_that(table_data.mission_objectives[0].y).is_equal(8.0)
+	var saved_first := Vector2(12, 8).rotated(-deg_to_rad(15.0)) + Vector2(45, 45)
+	assert_float(float(table_data.mission_objectives[0].x)).is_equal_approx(saved_first.x, 0.0001)
+	assert_float(float(table_data.mission_objectives[0].y)).is_equal_approx(saved_first.y, 0.0001)
 
 	save_manager.queue_free()
 	mock_editor.queue_free()
@@ -444,8 +445,8 @@ func test_deserialize_map_layout_restores_objectives() -> void:
 
 	var objectives = mock_editor.get("mission_objectives") as Array
 	assert_that(objectives.size()).is_equal(2)
-	assert_that(objectives[0]).is_equal(Vector2(12, 8))
-	assert_that(objectives[1]).is_equal(Vector2(24, 16))
+	assert_vector(objectives[0]).is_equal_approx(Vector2(-33, -37), Vector2.ONE * 0.0001)
+	assert_vector(objectives[1]).is_equal_approx(Vector2(-21, -29), Vector2.ONE * 0.0001)
 
 	save_manager.queue_free()
 	mock_editor.queue_free()
@@ -593,7 +594,16 @@ func _create_mock_map_layout_editor() -> Control:
 		"\twall_segments.assign(walls)\n" + \
 		"\tplaced_objects.assign(objects)\n" + \
 		"\tgrid_rotation_degrees = turned\n" + \
-		"\ttable_size_feet = size\n"
+		"\ttable_size_feet = size\n" + \
+		"func _mock_centre() -> Vector2:\n" + \
+		"\tvar n := int(ceil(sqrt(table_size_feet.x * table_size_feet.x + table_size_feet.y * table_size_feet.y) * 4.0))\n" + \
+		"\tif n % 2 != 0:\n" + \
+		"\t\tn += 1\n" + \
+		"\treturn Vector2.ONE * n * 1.5\n" + \
+		"func table_to_grid_inches(p: Vector2) -> Vector2:\n" + \
+		"\treturn p.rotated(-deg_to_rad(grid_rotation_degrees)) + _mock_centre()\n" + \
+		"func grid_to_table_inches(p: Vector2) -> Vector2:\n" + \
+		"\treturn (p - _mock_centre()).rotated(deg_to_rad(grid_rotation_degrees))\n"
 	script.reload()
 	var editor = Control.new()
 	editor.set_script(script)

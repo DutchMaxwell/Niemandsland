@@ -2363,7 +2363,7 @@ func _end_custom_zone_drawing() -> void:
 func _place_defender_marker(screen_pos: Vector2) -> void:
 	var inch_pos := _get_inch_at_screen_pos(screen_pos)
 	if _is_valid_inch_pos(inch_pos):
-		_toggle_objective_at_position(objective_inches(inch_pos, false))
+		_toggle_objective_at_position(grid_to_table_inches(inch_pos))
 
 
 func _input(event: InputEvent) -> void:
@@ -2392,7 +2392,7 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			var pick_click: Vector2 = grid_container.get_global_transform_with_canvas().affine_inverse() * event.position
 			if Rect2(Vector2.ZERO, grid_container.size).has_point(pick_click):
-				try_marker_pick(objective_inches(_get_inch_at_screen_pos(event.position, false), false))
+				try_marker_pick(grid_to_table_inches(_get_inch_at_screen_pos(event.position, false)))
 				get_viewport().set_input_as_handled()
 			return
 	if relic_drop_active:
@@ -2608,7 +2608,7 @@ func _paint_at_position(screen_pos: Vector2) -> void:
 	if objectives_editing:
 		var inch_pos = _get_inch_at_screen_pos(screen_pos)
 		if _is_valid_inch_pos(inch_pos):
-			_toggle_objective_at_position(objective_inches(inch_pos, false))
+			_toggle_objective_at_position(grid_to_table_inches(inch_pos))
 		return
 
 	# Wall placement mode
@@ -2942,7 +2942,7 @@ func _template_to_prefab(terrain_type: int, template: Vector2i) -> Dictionary:
 ## Save current layout to file
 func save_layout(file_path: String) -> void:
 	var data = {
-		"version": "1.7",  # v1.7: table-centred objective markers
+		"version": "1.6",  # v1.6: the source model through MapPieceData
 		"table_size": {"x": table_size_feet.x, "y": table_size_feet.y},
 		"grid_rotation": grid_rotation_degrees,
 		"deployment_type": deployment_type,
@@ -2964,7 +2964,8 @@ func save_layout(file_path: String) -> void:
 
 	# Save mission objectives (1" coordinates)
 	for obj in mission_objectives:
-		data.mission_objectives.append({"x": obj.x, "y": obj.y})
+		var g := table_to_grid_inches(obj)
+		data.mission_objectives.append({"x": g.x, "y": g.y})
 
 	data.merge(MapPieceData.encode(placed_pieces, free_cells, free_walls, loaded_map), true)
 
@@ -3092,12 +3093,10 @@ func load_layout(file_path: String) -> bool:
 				custom_zone_vertices_p2.append(Vector2(float(v.x), float(v.y)))
 
 	# Load mission objectives (1" coordinates)
-	var table_centred := str(data.get("version", "")) == "1.7"
 	mission_objectives.clear()
 	if data.has("mission_objectives"):
 		for obj in data.mission_objectives:
-			var p := Vector2(float(obj.x), float(obj.y))
-			mission_objectives.append(p if table_centred else objective_inches(p, false))
+			mission_objectives.append(grid_to_table_inches(Vector2(float(obj.x), float(obj.y))))
 	_update_objectives_status()
 
 	# Update visibility toggle based on deployment type
@@ -3422,10 +3421,7 @@ func _get_inch_at_screen_pos(screen_pos: Vector2, snap: bool = true) -> Vector2:
 
 ## Map Tool's objective coordinate frame is rotated and offset from table-centred world metres.
 func _relic_world_to_inch(pos: Vector3) -> Vector2:
-	var valid := _get_valid_cell_range()
-	var centre := Vector2((valid.position.x + valid.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid.position.y + valid.size.y / 2.0) * GRID_SIZE_INCHES)
-	return Vector2(pos.x, pos.z).rotated(-deg_to_rad(grid_rotation_degrees)) / 0.0254 + centre
+	return table_to_grid_inches(Vector2(pos.x, pos.z) / 0.0254)
 
 
 func begin_relic_drop(centre: Vector3, base_radius_m: float, reach_in := 1.0) -> void:
@@ -3443,10 +3439,7 @@ func try_relic_drop(inch_pos: Vector2) -> bool:
 	if not relic_drop_active or not _is_valid_inch_pos(inch_pos) or gap < -0.001 or gap > relic_drop_reach_in + 0.001:
 		relic_drop_refused.emit()
 		return false
-	var valid := _get_valid_cell_range()
-	var centre := Vector2((valid.position.x + valid.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid.position.y + valid.size.y / 2.0) * GRID_SIZE_INCHES)
-	var world := (inch_pos - centre).rotated(deg_to_rad(grid_rotation_degrees)) * 0.0254
+	var world := grid_to_table_inches(inch_pos) * 0.0254
 	relic_drop_chosen.emit(Vector3(world.x, 0.0, world.y))
 	return true
 
@@ -3455,14 +3448,6 @@ func begin_vip_pick() -> void:
 	vip_pick_active = true
 	_sync_rotation_control()
 	grid_container.queue_redraw()
-
-
-## An editor-frame click as a table-centred inch spot (the inverse of `_relic_world_to_inch`).
-func vip_table_spot(inch_pos: Vector2) -> Vector2:
-	var valid := _get_valid_cell_range()
-	var centre := Vector2((valid.position.x + valid.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid.position.y + valid.size.y / 2.0) * GRID_SIZE_INCHES)
-	return (inch_pos - centre).rotated(deg_to_rad(grid_rotation_degrees))
 
 
 ## Draw the entire perimeter in table coordinates. Shade the corners only once.
@@ -3484,7 +3469,7 @@ func vip_band_polygons() -> Array:
 
 
 func try_vip_pick(inch_pos: Vector2) -> bool:
-	var spot := vip_table_spot(inch_pos)
+	var spot := grid_to_table_inches(inch_pos)
 	var gaps := table_size_feet * 6.0 - spot.abs()
 	var nearest := minf(gaps.x, gaps.y)
 	if not vip_pick_active or not _is_valid_inch_pos(inch_pos) or nearest < -0.001 or nearest > VIP_BAND_IN + 0.001:
@@ -3527,7 +3512,7 @@ func _add_objective(inch_pos: Vector2) -> void:
 	var centre := _get_mirrored_cell(Vector2.ZERO) / 2.0
 	var zone_relative := func(p: Vector2) -> Array: return [p.x - centre.x, p.y - centre.y]
 	var relative := func(p: Vector2) -> Array:
-		var g: Vector2 = objective_inches(p, true) - centre
+		var g: Vector2 = table_to_grid_inches(p) - centre
 		return [g.x, g.y]
 	var size_in := table_size_feet * 12.0
 	var style := {}
@@ -3538,10 +3523,10 @@ func _add_objective(inch_pos: Vector2) -> void:
 	var query := {"board": board_underlay, "cells": GeneratedBoard.marker_grid(grid_cells), "style": style,
 		"n": _calculate_grid_dimensions().x, "placed": mission_objectives.map(relative)}
 	var core := ClassDB.instantiate("NmlCore") as Object
-	var snap: Dictionary = core.call("objective_snap", JSON.stringify(query), objective_inches(inch_pos, true) - centre, size_in,
+	var snap: Dictionary = core.call("objective_snap", JSON.stringify(query), table_to_grid_inches(inch_pos) - centre, size_in,
 		point_symmetry_enabled and not _is_own_mirror(inch_pos))
 	for point: Vector2 in snap.positions:
-		mission_objectives.append(objective_inches(point + centre, false))
+		mission_objectives.append(grid_to_table_inches(point + centre))
 	for line: String in snap.log:
 		if objective_moved.has_connections():
 			objective_moved.emit(line)
@@ -3586,14 +3571,13 @@ func _find_objective_near_position(inch_pos: Vector2) -> int:
 	return -1
 
 
-## The one frame change for objective marks: table-centred inches (the table's place) <-> grid-origin
-## inches (the frame of the grid drawing and of a click).
-func objective_inches(pos: Vector2, to_grid: bool) -> Vector2:
-	var valid_range = _get_valid_cell_range()
-	var centre := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
-	var turn := deg_to_rad(grid_rotation_degrees)
-	return pos.rotated(-turn) + centre if to_grid else (pos - centre).rotated(turn)
+## Table-centred inches <-> editor grid-origin inches (the frame of drawing, clicks and file data).
+func table_to_grid_inches(pos: Vector2) -> Vector2:
+	return pos.rotated(-deg_to_rad(grid_rotation_degrees)) + _get_mirrored_cell(Vector2.ZERO) / 2.0
+
+
+func grid_to_table_inches(pos: Vector2) -> Vector2:
+	return (pos - _get_mirrored_cell(Vector2.ZERO) / 2.0).rotated(deg_to_rad(grid_rotation_degrees))
 
 
 ## Get objectives for 3D overlay rendering. Markers live in table-centred inches; the overlay is

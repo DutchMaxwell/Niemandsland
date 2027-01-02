@@ -109,3 +109,22 @@ func test_a_resize_clears_the_rotation_gesture_with_its_snapshot() -> void:
 		"slider motion after a resize rotated without a history step").is_equal(1)
 	_ed.rotation_slider.drag_ended.emit(true)
 	assert_int(_ed._undo_stack.size()).is_equal(1)
+
+
+## (d) Main clears the markers and says so when the table size changes; the table-centred marker on
+## a turned grid is cleared by the same boundary, with no undo step.
+func test_a_size_change_clears_a_table_centred_marker_on_a_turned_grid() -> void:
+	_ed.grid_rotation_degrees = 30.0
+	_ed.set_objectives_from_table_inches([Vector2(10.0, 5.0)])
+	_ed.set_table_size(Vector2(4, 4))
+	assert_int(_ed.mission_objectives.size()).is_equal(0)
+	assert_int(_ed._undo_stack.size()).is_equal(0)
+	assert_object(_notice()).override_failure_message("no resize notice").is_not_null()
+	if _notice() != null:
+		assert_bool(_notice().visible).is_true()
+		(
+			assert_str(_notice().text)
+			. contains("Table size changed")
+			. contains("1 objective")
+			. not_contains("Ctrl+Z")
+		)

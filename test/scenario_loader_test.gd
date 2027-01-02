@@ -261,7 +261,16 @@ func _real_save_manager() -> SaveManager:
 		+ "\twall_segments.assign(walls)\n" \
 		+ "\tplaced_objects.assign(objects)\n" \
 		+ "\tgrid_rotation_degrees = turned\n" \
-		+ "\ttable_size_feet = size\n"
+		+ "\ttable_size_feet = size\n" \
+		+ "func _mock_centre() -> Vector2:\n" \
+		+ "\tvar n := int(ceil(sqrt(table_size_feet.x * table_size_feet.x + table_size_feet.y * table_size_feet.y) * 4.0))\n" \
+		+ "\tif n % 2 != 0:\n" \
+		+ "\t\tn += 1\n" \
+		+ "\treturn Vector2.ONE * n * 1.5\n" \
+		+ "func table_to_grid_inches(p: Vector2) -> Vector2:\n" \
+		+ "\treturn p.rotated(-deg_to_rad(grid_rotation_degrees)) + _mock_centre()\n" \
+		+ "func grid_to_table_inches(p: Vector2) -> Vector2:\n" \
+		+ "\treturn (p - _mock_centre()).rotated(deg_to_rad(grid_rotation_degrees))\n"
 	editor_script.reload()
 	var editor := Control.new()
 	editor.set_script(editor_script)
