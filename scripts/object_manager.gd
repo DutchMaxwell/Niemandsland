@@ -219,6 +219,9 @@ var _lines: Array = []
 ## The anchor model's NET traversed path this drag (retrace-erased, budget-refunding —
 ## MoveLedger.extend_path). Feeds the consumed-inches readout, live trail, ledger + log.
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
+var _drag_core_priced := false
+var _drag_core_used := 0.0
+var _drag_core_cut := false
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
 var _ways_taken := {}   # network id -> the way the core gave a model of this drag round other units, in the place of the drawn one
@@ -1977,16 +1980,19 @@ func _stop_dragging() -> void:
 		# which is cleared further below).
 		_record_move_for_undo()
 
-		# Emit the final MOVEMENT-travel distance = the anchor's NET arc (with the drop-
-		# resolved final appended), so the HUD's parting readout matches the trail stamp,
-		# the ledger and the battle log — not the crow-flight straight line.
+		# Emit the final MOVEMENT-travel distance: a drag the core has priced keeps the core's `used` of its last
+		# frame; a path without a session keeps the anchor's net arc plus the pickup sum.
 		if _drag_anchor_object != null and is_instance_valid(_drag_anchor_object):
 			var final_pos = _drag_anchor_object.global_position
 			final_pos.y = 0.0  # table surface level
-			var final_path: PackedVector2Array = _way_taken(_drag_anchor_object, MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z)))
-			var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
-			if arc_inches > 0.1:  # Only emit if actually moved
-				distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
+			if _drag_core_priced:
+				if _drag_core_used > 0.1:
+					distance_changed.emit(_drag_core_used, _drag_anchor_position, final_pos)
+			else:
+				var final_path: PackedVector2Array = _way_taken(_drag_anchor_object, MoveLedger.with_final(_drag_path_points, Vector2(final_pos.x, final_pos.z)))
+				var arc_inches := priced_walk_inches(final_path, _drag_anchor_object)
+				if arc_inches > 0.1:  # Only emit if actually moved
+					distance_changed.emit(arc_inches + _prior_readout_inches(), _drag_anchor_position, final_pos)
 
 		# Battle-Log / replay seam: every object that actually moved, with exact from→to table positions
 		# (y flattened to the table plane). Read from _drag_start_positions BEFORE it is cleared below.
@@ -1994,7 +2000,6 @@ func _stop_dragging() -> void:
 		# sampled path translated to this base, with the drop-RESOLVED final position appended and
 		# collinear noise simplified — never re-routed), its measured arc length ("arc_in") and the
 		# base half-width ("radius_m") — main.gd commits these as visible trails + ledger entries.
-		var base_path: PackedVector2Array = MoveLedger.simplify(_drag_path_points)
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
 		var drop_id: int = _drag_drop_id
@@ -2009,7 +2014,8 @@ func _stop_dragging() -> void:
 			var inches: float = start.distance_to(end) * METERS_TO_INCHES
 			if inches > 0.1:
 				var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
-				var path := _way_taken(obj, MoveLedger.with_final(MoveLedger.translated(base_path, offset), Vector2(end.x, end.z)))
+				var path: PackedVector2Array = _way_taken(obj,
+						_drag_release_path(_drag_path_points, offset, Vector2(end.x, end.z)))
 				var walk := _trim_drag_path(path, 0.0, obj, false)
 				moves.append({"node": obj, "from": start, "to": end, "inches": inches,
 						"path": path, "arc_in": float(walk["total_in"]),
@@ -2449,7 +2455,6 @@ func drag_drop_id() -> int:
 func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dictionary:
 	var out := {}
 	var ahead := head.is_finite()
-	var base_path: PackedVector2Array = MoveLedger.simplify(MoveLedger.with_final(committed, head) if ahead else _drag_path_points)
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj) or not obj.has_meta("network_id"):
 			continue
@@ -2457,7 +2462,10 @@ func drag_paths(head := Vector2.INF, committed := PackedVector2Array()) -> Dicti
 		var offset := Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z)
 		var at := head + offset if ahead else Vector2(obj.global_position.x, obj.global_position.z)
 		if at.distance_to(Vector2(start.x, start.z)) * METERS_TO_INCHES > 0.1:
-			out[int(obj.get_meta("network_id"))] = MoveLedger.with_final(MoveLedger.translated(base_path, offset), at)
+			if ahead:
+				out[int(obj.get_meta("network_id"))] = _drag_shared_path(MoveLedger.translated(committed, offset), at)
+			else:
+				out[int(obj.get_meta("network_id"))] = _drag_release_path(_drag_path_points, offset, at)
 	return out
 
 
@@ -2514,6 +2522,9 @@ func _reset_drag_state() -> void:
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
+	_drag_core_priced = false
+	_drag_core_used = 0.0
+	_drag_core_cut = false
 	_strict_cap_meters = 0.0
 	_drag_drop_id = -1
 	_ways_taken = {}
@@ -3672,7 +3683,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 	var drag_plane_at_table = Plane(Vector3.UP, 0)
 	var intersection = drag_plane_at_table.intersects_ray(from, dir)
 
-	if intersection:
+	if intersection != null:
 		# Movement delta = how far the cursor moved since the grab, so the grabbed point
 		# stays under the cursor (the unit no longer snaps its first model to the cursor).
 		var delta_xz = Vector3(intersection.x - _drag_grab_world.x, 0, intersection.z - _drag_grab_world.z)
@@ -3685,60 +3696,92 @@ func _update_drag(screen_pos: Vector2) -> void:
 			delta_xz = RegimentTray.project_drag_onto_facing(delta_xz, (anchor as RegimentTray).facing_dir())
 
 		delta_xz = _limit_step(delta_xz)
-		# A tracked move spends its remaining allowance along the painted path.
-		var arc_cap := _movement_cap_meters if _path_cap else _strict_cap_meters
-		if _path_cap and arc_cap == 0.0:
-			delta_xz = Vector3.ZERO
-		elif arc_cap <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
-			delta_xz = delta_xz.normalized() * _movement_cap_meters
-
-		# Retracing refunds distance. The whole formation follows the capped anchor.
 		var head := Vector2.ZERO
 		var have_path := _drag_anchor_object != null and is_instance_valid(_drag_anchor_object)
 		var climb_reason := ""
 		var drag_walk: Dictionary = {}
 		var drag_capped := false
+		var core_answer: Dictionary = {}
+		var core_gu: GameUnit = null
+		var core_kept := PackedVector2Array()
 		if have_path:
-			var desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
-			# Erase whatever the cursor walked back over (refunds budget), keeping the path sparse.
-			var committed := MoveLedger.retrace(_drag_path_points, desired, _retrace_tolerance_m())
-			head = desired
-			var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
-			if arc_cap > 0.0:
-				var candidate := MoveLedger.with_final(committed, desired)
-				drag_walk = _trim_drag_path(candidate, arc_cap, _drag_anchor_object, _strict_cap_meters > 0.0)
-				var cut: PackedVector2Array = drag_walk["points"]
-				drag_capped = bool(drag_walk.get("capped", false))
-				climb_reason = str(drag_walk.get("blocked_reason", ""))
-				if not cut.is_empty():
-					head = cut[cut.size() - 1]
-					if cut.size() < candidate.size():
-						committed = cut.slice(0, maxi(1, cut.size() - 1))
-			if arc_cap > 0.0 and (not _free_play or _strict_cap_meters > 0.0):
-				var difficult_m := _difficult_left()
-				if not _drag_hit_difficult and arc_cap > difficult_m:
-					_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
-					difficult_m = _difficult_left()
-				if _drag_hit_difficult and arc_cap > difficult_m:
-					if _strict_cap_meters > 0.0:
-						_strict_cap_meters = difficult_m
-					_movement_cap_meters = difficult_m
-					drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0) \
-							if difficult_m > 0.0 else {"points": PackedVector2Array([Vector2(_drag_anchor_position.x, _drag_anchor_position.z)]), "capped": true}
-					drag_capped = drag_capped or bool(drag_walk.get("capped", false))
-					if climb_reason.is_empty():
-						climb_reason = str(drag_walk.get("blocked_reason", ""))
-					if not (drag_walk["points"] as PackedVector2Array).is_empty():
-						committed = drag_walk["points"]
-						head = committed[committed.size() - 1]
-			# Commit the (capped) head forward once it has advanced a sample step.
-			if committed.is_empty():
-				committed = PackedVector2Array([head])
-			elif committed[committed.size() - 1].distance_to(head) >= MoveLedger.PATH_SAMPLE_MIN_M:
-				committed.append(head)
-			_drag_path_points = committed
-			# Re-derive the shared delta so the anchor lands exactly at the (capped) head.
-			delta_xz = Vector3(head.x - _drag_anchor_position.x, 0.0, head.y - _drag_anchor_position.z)
+			_drag_core_cut = false
+			if _path_cap and not (anchor is RegimentTray):
+				core_gu = _activation_unit_of(_cap_anchor_model_node())
+				var raw_desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
+				var raw_committed := MoveLedger.retrace(_drag_path_points, raw_desired, _retrace_tolerance_m())
+				var priced_path := _drag_shared_path(raw_committed, raw_desired)
+				var spec := _drag_price_spec(core_gu, priced_path)
+				if not spec.is_empty():
+					core_answer = CoreActivation.drag_price(get_parent(), core_gu, spec)
+				if bool(core_answer.get("invalid", false)):
+					core_answer = {}
+				if not core_answer.is_empty():
+					var keep := float(core_answer.get("keep", 0.0))
+					var kept_all := keep >= MoveLedger.length_meters(priced_path) - 0.000001
+					_drag_core_cut = not kept_all
+					var next_committed := raw_committed
+					if kept_all:
+						head = raw_desired
+					else:
+						core_kept = MoveLedger.truncate_to_length(priced_path, keep)
+						head = core_kept[core_kept.size() - 1] if not core_kept.is_empty() else Vector2(_drag_anchor_position.x, _drag_anchor_position.z)
+						next_committed = core_kept.slice(0, maxi(1, core_kept.size() - 1))
+					if next_committed.is_empty():
+						next_committed = PackedVector2Array([head])
+					elif next_committed[next_committed.size() - 1].distance_to(head) >= MoveLedger.PATH_SAMPLE_MIN_M:
+						next_committed.append(head)
+					_drag_path_points = next_committed
+					delta_xz = Vector3(head.x - _drag_anchor_position.x, 0.0, head.y - _drag_anchor_position.z)
+			if core_answer.is_empty():
+				# A tracked move spends its remaining allowance along the painted path.
+				var arc_cap := _movement_cap_meters if _path_cap else _strict_cap_meters
+				if _path_cap and arc_cap == 0.0:
+					delta_xz = Vector3.ZERO
+				elif arc_cap <= 0.0 and _movement_cap_meters > 0.0 and delta_xz.length() > _movement_cap_meters:
+					delta_xz = delta_xz.normalized() * _movement_cap_meters
+
+				# Retracing refunds distance. The whole formation follows the capped anchor.
+				var desired := Vector2(_drag_anchor_position.x + delta_xz.x, _drag_anchor_position.z + delta_xz.z)
+				# Erase whatever the cursor walked back over (refunds budget), keeping the path sparse.
+				var committed := MoveLedger.retrace(_drag_path_points, desired, _retrace_tolerance_m())
+				head = desired
+				var from_pt: Vector2 = committed[committed.size() - 1] if not committed.is_empty() else desired
+				if arc_cap > 0.0:
+					var candidate := MoveLedger.with_final(committed, desired)
+					drag_walk = _trim_drag_path(candidate, arc_cap, _drag_anchor_object, _strict_cap_meters > 0.0)
+					var cut: PackedVector2Array = drag_walk["points"]
+					drag_capped = bool(drag_walk.get("capped", false))
+					climb_reason = str(drag_walk.get("blocked_reason", ""))
+					if not cut.is_empty():
+						head = cut[cut.size() - 1]
+						if cut.size() < candidate.size():
+							committed = cut.slice(0, maxi(1, cut.size() - 1))
+				if arc_cap > 0.0 and (not _free_play or _strict_cap_meters > 0.0):
+					var difficult_m := _difficult_left()
+					if not _drag_hit_difficult and arc_cap > difficult_m:
+						_drag_hit_difficult = _drag_touches_difficult(committed, from_pt, head)
+						difficult_m = _difficult_left()
+					if _drag_hit_difficult and arc_cap > difficult_m:
+						if _strict_cap_meters > 0.0:
+							_strict_cap_meters = difficult_m
+						_movement_cap_meters = difficult_m
+						drag_walk = _trim_drag_path(MoveLedger.with_final(committed, head), difficult_m, _drag_anchor_object, _strict_cap_meters > 0.0) \
+								if difficult_m > 0.0 else {"points": PackedVector2Array([Vector2(_drag_anchor_position.x, _drag_anchor_position.z)]), "capped": true}
+						drag_capped = drag_capped or bool(drag_walk.get("capped", false))
+						if climb_reason.is_empty():
+							climb_reason = str(drag_walk.get("blocked_reason", ""))
+						if not (drag_walk["points"] as PackedVector2Array).is_empty():
+							committed = drag_walk["points"]
+							head = committed[committed.size() - 1]
+				# Commit the (capped) head forward once it has advanced a sample step.
+				if committed.is_empty():
+					committed = PackedVector2Array([head])
+				elif committed[committed.size() - 1].distance_to(head) >= MoveLedger.PATH_SAMPLE_MIN_M:
+					committed.append(head)
+				_drag_path_points = committed
+				# Re-derive the shared delta so the anchor lands exactly at the (capped) head.
+				delta_xz = Vector3(head.x - _drag_anchor_position.x, 0.0, head.y - _drag_anchor_position.z)
 
 		# Move all selected objects by the same XZ delta (formation kept). Each model's
 		# Y rests on the ground surface beneath its own base (table or a terrain prop),
@@ -3762,30 +3805,59 @@ func _update_drag(screen_pos: Vector2) -> void:
 
 		# (The net path was already built + capped above; `head` is the anchor's painted tip.)
 		var current_anchor_pos = anchor.global_position
-
-		# CONSUMED inches = the net traveled ARC plus climbed height (GF p.11) — the movement-travel
-		# measurement ("the band measures live"), and EXACTLY the cap once the brush is dry.
-		# Falls back to the straight distance for a non-model drag (no path recorded).
-		var consumed_inches: float = _horizontal_distance(_drag_anchor_position, current_anchor_pos) * METERS_TO_INCHES
-		var climb_in: float = 0.0
-		if have_path and not _drag_path_points.is_empty():
-			var walk: Dictionary = drag_walk if not drag_walk.is_empty() else _trim_drag_path(
-					MoveLedger.with_final(_drag_path_points, head), 0.0, _drag_anchor_object, false)
-			consumed_inches = float(walk.get("total_in", consumed_inches))
-			climb_in = float(walk.get("climb_in", 0.0))
-
-		# Free play shows the whole move. The recorded stroke stays local to this pickup.
-		consumed_inches += _prior_readout_inches()
+		var consumed_inches := 0.0
+		var climb_in := 0.0
+		var cap_in := 0.0
+		var reason := ""
+		var core_path := not core_answer.is_empty()
+		if core_path:
+			var used := float(core_answer.get("used", 0.0))
+			var limit := float(core_answer.get("limit", 0.0))
+			var climb := float(core_answer.get("climb", 0.0))
+			var named := _drag_price_named_model(core_gu, core_answer)
+			if named != null and _drag_start_positions.has(named.node):
+				# This drag's own price and what it has left: the core's use and limit include the model's earlier walk.
+				var prior := float(core_answer.get("prior_in", 0.0))
+				consumed_inches = maxf(0.0, used - prior)
+				climb_in = maxf(0.0, climb - float(core_answer.get("prior_climb_in", 0.0)))
+				cap_in = maxf(0.0, limit - minf(prior, used))
+				_movement_cap_meters = cap_in / METERS_TO_INCHES
+				if _strict_cap_meters > 0.0:
+					_strict_cap_meters = _movement_cap_meters
+				if str(core_answer.get("why", "")) == "difficult":
+					_drag_hit_difficult = true
+			else:
+				consumed_inches = used
+				climb_in = climb
+				cap_in = limit
+			reason = _drag_price_reason(core_gu, core_answer)
+			_drag_core_priced = true
+			_drag_core_used = consumed_inches
+		else:
+			_drag_core_priced = false
+			# CONSUMED inches = the net traveled ARC plus climbed height (GF p.11) — the movement-travel
+			# measurement ("the band measures live"), and EXACTLY the cap once the brush is dry.
+			# Falls back to the straight distance for a non-model drag (no path recorded).
+			consumed_inches = _horizontal_distance(_drag_anchor_position, current_anchor_pos) * METERS_TO_INCHES
+			if have_path and not _drag_path_points.is_empty():
+				var walk: Dictionary = drag_walk if not drag_walk.is_empty() else _trim_drag_path(
+						MoveLedger.with_final(_drag_path_points, head), 0.0, _drag_anchor_object, false)
+				consumed_inches = float(walk.get("total_in", consumed_inches))
+				climb_in = float(walk.get("climb_in", 0.0))
+			# Free play shows the whole move. The recorded stroke stays local to this pickup.
+			consumed_inches += _prior_readout_inches()
 		_update_drag_line(_drag_anchor_position, current_anchor_pos, consumed_inches, climb_in)
 
 		distance_changed.emit(consumed_inches, _drag_anchor_position, current_anchor_pos)
 
 		# Report consumed vs the cap + the "dry" flag so the HUD shows
 		# "X.X/Y.Y″" and a colour once the budget is spent.
-		if _strict_cap_meters > 0.0 or _path_cap:
-			var cap_in := (_movement_cap_meters if _path_cap else _strict_cap_meters) * METERS_TO_INCHES
+		if core_path:
+			movement_capped.emit(consumed_inches, cap_in, bool(core_answer.get("dry", false)), reason)
+		elif _strict_cap_meters > 0.0 or _path_cap:
+			cap_in = (_movement_cap_meters if _path_cap else _strict_cap_meters) * METERS_TO_INCHES
 			cap_in += _prior_readout_inches()
-			var reason := climb_reason
+			reason = climb_reason
 			if _drag_hit_difficult:
 				reason += ("; " if not reason.is_empty() else "") + "Difficult terrain: %.1f\" left" % maxf(0.0, _difficult_left() * METERS_TO_INCHES - consumed_inches + _prior_readout_inches())
 			movement_capped.emit(consumed_inches, cap_in,
@@ -3803,6 +3875,89 @@ func _update_drag(screen_pos: Vector2) -> void:
 			if move_trails != null and have_path:
 				move_trails.update_live(_drag_path_points, head)
 			_show_landing_ghosts()
+
+
+## The sparse polyline both the ruler and the release judge: append the final, then simplify the whole path.
+func _drag_shared_path(committed: PackedVector2Array, final: Vector2) -> PackedVector2Array:
+	return MoveLedger.simplify(MoveLedger.with_final(committed, final))
+
+
+## A release of a partially cut stroke keeps main's order: simplify the committed line, then append the final,
+## so a final leg under the 3 mm near-duplicate threshold does not snap away the corner the core measured.
+func _drag_release_path(source: PackedVector2Array, offset: Vector2, final: Vector2) -> PackedVector2Array:
+	if _drag_core_cut:
+		return MoveLedger.with_final(MoveLedger.translated(MoveLedger.simplify(source), offset), final)
+	return _drag_shared_path(MoveLedger.translated(source, offset), final)
+
+
+## The core door's ask for one drag of `gu`: selected chain models, the common stroke and the anchor pickup.
+func _drag_price_spec(gu: GameUnit, path: PackedVector2Array) -> Dictionary:
+	if gu == null:
+		return {}
+	var chain := CoreActivation.drag_models(gu)
+	if chain.is_empty() or _drag_start_positions.is_empty():
+		return {}
+	var at := {}
+	for i in chain.size():
+		var model: ModelInstance = chain[i]
+		if model != null and is_instance_valid(model.node):
+			at[model.node] = i
+	if at.is_empty():
+		return {}
+	var offsets: Array = []
+	var models: Array = []
+	for obj in _drag_start_positions:
+		if not obj is Node3D or not at.has(obj):
+			return {}
+		var start: Vector3 = _drag_start_positions[obj]
+		offsets.append(Vector2(start.x - _drag_anchor_position.x, start.z - _drag_anchor_position.z))
+		models.append(int(at[obj]))
+	var mode := int(_movement_cap)
+	if mode not in [CoreActivation.CAP_ADVANCE, CoreActivation.CAP_RUSH, CoreActivation.CAP_CHARGE]:
+		mode = CoreActivation.CAP_RUSH
+	return {"mode": mode, "anchor": Vector2(_drag_anchor_position.x, _drag_anchor_position.z),
+		"offsets": offsets, "models": models, "path": path}
+
+
+## The chain model `answer` names (drag_models order: host own, then attached Heroes).
+func _drag_price_named_model(gu: GameUnit, answer: Dictionary) -> ModelInstance:
+	if gu == null:
+		return null
+	var model: Dictionary = answer.get("model", {})
+	var uid := str(model.get("unit", ""))
+	var index := int(model.get("index", -1))
+	if uid.is_empty() or index < 0:
+		return null
+	for unit in [gu] + gu.get_attached_heroes():
+		if unit is GameUnit and (unit as GameUnit).unit_id == uid:
+			var alive: Array = (unit as GameUnit).get_alive_models()
+			if index < alive.size():
+				return alive[index] as ModelInstance
+	return null
+
+
+## The ruler's reason in the words of the named figure: Difficult names the inches left or the figure's earlier walk;
+## a budget refusal is silent in the hand and names an outside figure's earlier walk.
+func _drag_price_reason(gu: GameUnit, answer: Dictionary) -> String:
+	var why := str(answer.get("why", ""))
+	var model := _drag_price_named_model(gu, answer)
+	var used := float(answer.get("used", 0.0))
+	var limit := float(answer.get("reason_limit_in", answer.get("limit", 0.0)))
+	var who := ""
+	if model != null and model.unit is GameUnit:
+		who = (model.unit as GameUnit).get_name()
+	var in_hand := model != null and _drag_start_positions.has(model.node)
+	if why == "over budget":
+		if in_hand:
+			return ""
+		return "%s has already moved %.1f\", the limit is %.1f\"" % [who, used, limit]
+	if why != "difficult":
+		return str(answer.get("reason", ""))
+	if in_hand:
+		if used <= limit + CoreActivation.TRAIL_TOLERANCE_IN:
+			return "Difficult terrain: %.1f\" left" % maxf(0.0, limit - used)
+		return "Difficult terrain: %s would have moved %.1f\" in all, the limit is %.1f\"" % [who, used, limit]
+	return "Difficult terrain: %s has already moved %.1f\", the limit is %.1f\"" % [who, used, limit]
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): the core's drop check decides for a unit whose activation is open on the core move
@@ -3834,7 +3989,6 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	rules.assign(AuraPicks.kept_rules(gu))
 	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
 		terrain_overlay.sight(), AiActRecorder.rules_epoch))
-
 
 ## Start measuring distance from a point on the table
 func _start_measuring(screen_pos: Vector2) -> void:

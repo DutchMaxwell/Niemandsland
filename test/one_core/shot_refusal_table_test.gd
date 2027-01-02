@@ -128,6 +128,18 @@ func test_a_missing_number_stays_missing_and_is_never_zero() -> void:
 	Harness._free_units(_main, [att, foe])
 
 
+func test_the_cumbersome_sentence_is_added_once_in_a_mixed_refusal() -> void:
+	var att := _unit(1, "Gunners", 0.0, {}, [{"name": "Rifle", "range_in": 24, "attacks": 2, "count": 1, "rules": []}])
+	var foe := _unit(2, "Foe", 12.0)
+	var mixed := {"ok": false, "shots": [], "refusal": {"guns": [
+		{"weapon": "Rifle", "why": "Cumbersome: Gunners moved, so it cannot shoot this activation", "range_in": null, "distance_in": null, "shortfall_in": null, "cut": ""},
+		{"weapon": "Pistol", "why": "Cumbersome: Gunners moved, so it cannot shoot this activation", "range_in": null, "distance_in": null, "shortfall_in": null, "cut": ""},
+		{"weapon": "Mortar", "why": "out of range", "range_in": 6.0, "distance_in": 10.0, "shortfall_in": 4.0, "cut": ""}]}}
+	assert_str(ShotFacade.target_refusal(_main, att, foe, mixed)).is_equal(
+		"no weapon can fire: Mortar is out of range (10.0\" > 6\"); Cumbersome: Gunners moved, so it cannot shoot this activation")
+	Harness._free_units(_main, [att, foe])
+
+
 func test_a_near_miss_prints_two_decimals_when_one_would_match_the_range() -> void:
 	var att := _unit(1, "Gunners", 0.0, {}, [{"name": "Rifle", "range_in": 8, "attacks": 2, "count": 1, "rules": []}])
 	var foe := _unit(2, "Foe", 12.0)

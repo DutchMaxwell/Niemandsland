@@ -2610,6 +2610,7 @@ fn objective_layout(
         table_d_in,
         &ai_slots,
         (placer > 0).then_some(placer),
+        None,
         rules_epoch,
     );
     if rule_on(rules_epoch, nmlcore::acts::EPOCH_190_MISSION_MARKER_SPOTS) {

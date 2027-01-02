@@ -97,6 +97,8 @@ pub struct Tray {
     parry_ordinals: Vec<(String, crate::parry_choice::Phase, usize)>,
     /// Shot refusal rows written by the real volley: `None` everywhere; `Some` only when `volley_shots_detail` starts.
     pub(crate) refusals: Option<Vec<crate::shot_refusal::RefusalGun>>,
+    /// The read-only refusal detail's moved-Cumbersome sentence, set only while collecting rows.
+    pub(crate) cumbersome_block: Option<String>,
 }
 
 /// One weapon a volley fires, as the resolver selected it (`sim::volley_member_shots`): the read-only
@@ -154,13 +156,13 @@ impl Tray {
     /// engine and what `GodotRng::new` mirrors; a negative seed must land on
     /// the same stream on both sides.
     pub fn seeded(seed: i64) -> Tray {
-        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None }
+        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None, cumbersome_block: None }
     }
 
     /// A tray that continues a generator already in flight — how a replay
     /// reaches a recorded position in the stream.
     pub fn from_rng(rng: GodotRng) -> Tray {
-        Tray { rng, feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None }
+        Tray { rng, feed: None, zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None, cumbersome_block: None }
     }
 
     /// Re-seeds in place, as a second `seed_tray_rng` call would.
@@ -204,7 +206,7 @@ impl Tray {
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
         let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), casters: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, cast_over: None, strike_at: None, check, starved_selection: false };
-        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None }
+        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, committed_move: None, lines: Vec::new(), line_casters: Vec::new(), cast_caster: None, landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new(), parry_ctx: None, parry_ordinals: Vec::new(), refusals: None, cumbersome_block: None }
     }
 
     /// The supplied feed, if this tray has one.
@@ -215,6 +217,28 @@ impl Tray {
     /// The volley_shots check mode: missing groups answer neutrally instead of starving.
     pub fn checking(&self) -> bool {
         self.feed.as_ref().is_some_and(|f| f.check)
+    }
+
+    /// Whether `volley_shots_detail` is collecting refusal rows.
+    pub fn collecting_refusals(&self) -> bool {
+        self.refusals.is_some()
+    }
+
+    /// The moved Cumbersome rule drops every shot that would otherwise fire; keep the earlier refusals of guns
+    /// that were out of range or sight and word only the remaining guns with the rule.
+    pub(crate) fn block_cumbersome_shots(&mut self, line: &str) {
+        let Some(rows) = self.refusals.as_mut() else { return };
+        for shot in &mut self.shots {
+            if shot.attacks > 0 {
+                shot.attacks = 0;
+                shot.why = "Cumbersome";
+                rows.push(crate::shot_refusal::RefusalGun {
+                    target: shot.target.clone(), member: shot.member.clone(), weapon: shot.weapon.clone(), index: shot.index,
+                    why: line.to_string(), range_in: None, distance_in: None, shortfall_in: None,
+                    cut: shot.cut.clone(), hold_lost: shot.hold_lost,
+                });
+            }
+        }
     }
 
     pub(crate) fn offer_split_takedown(&mut self, target: &str, model: TakedownModel) {

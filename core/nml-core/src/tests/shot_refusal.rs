@@ -88,6 +88,63 @@ fn out_of_range_distance_is_measured_after_the_landing() {
     assert!((g.shortfall_in.unwrap() - 2.05).abs() < 0.01, "{g:?}");
 }
 
+/// A moved Cumbersome unit drops its shot before the volley; the read-only detail still names the rule on every living gun.
+#[test]
+fn a_moved_cumbersome_unit_records_the_rule_on_every_gun() {
+    let (st, mut statics) = line();
+    statics[0].cumbersome = true;
+    statics[0].shoot = vec![gun("rifle", 4, 24), gun("pistol", 2, 18)];
+    let t = vec![Input::Begin,
+        Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
+        intent(ADVANCE)];
+    let (_, shots, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+    assert!(shots.iter().all(|s| s.attacks == 0), "{shots:?}");
+    let r = refusal.expect("cumbersome refusal detail");
+    assert_eq!(r.guns.len(), 2, "{:?}", r.guns);
+    for g in &r.guns {
+        assert_eq!(g.why, "Cumbersome: a moved, so it cannot shoot this activation", "{g:?}");
+        assert_eq!(g.target, "b", "{g:?}");
+        assert!(g.range_in.is_none() && g.distance_in.is_none() && g.shortfall_in.is_none(), "{g:?}");
+    }
+}
+
+#[test]
+fn a_moved_cumbersome_unit_keeps_an_out_of_range_gun_reason() {
+    let (st, mut statics) = line();
+    statics[0].cumbersome = true;
+    statics[0].shoot = vec![gun("rifle", 4, 24), gun("pistol", 2, 6)];
+    let t = vec![Input::Begin,
+        Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
+        intent(ADVANCE)];
+    let (_, _, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::default(), seams(), &t, true);
+    let r = refusal.expect("cumbersome refusal detail");
+    let rifle = r.guns.iter().find(|g| g.weapon == "rifle").expect("rifle row");
+    let pistol = r.guns.iter().find(|g| g.weapon == "pistol").expect("pistol row");
+    assert_eq!(rifle.why, "Cumbersome: a moved, so it cannot shoot this activation", "{:?}", r.guns);
+    assert_eq!(pistol.why, "out of range", "{:?}", r.guns);
+    assert!((pistol.range_in.unwrap() - 6.0).abs() < 1e-6, "{pistol:?}");
+}
+
+#[test]
+fn a_moved_cumbersome_unit_without_sight_keeps_the_sight_reason() {
+    let (mut st, mut statics) = line();
+    statics[0].cumbersome = true;
+    statics[0].shoot = vec![gun("rifle", 4, 24)];
+    let mut los = st.los.clone();
+    los[0] = Some(Rc::new(HashMap::from([("b".to_string(), false)])));
+    st.los = los;
+    st.los_pairs = None;
+    let t = vec![Input::Begin,
+        Input::Placed { pose: None, free: false, at: vec![[-4.05 * IN2M, 0.0, 0.0]], trails: Vec::new() },
+        intent(ADVANCE)];
+    let mut s = seams();
+    s.sighting = false;
+    let (_, _, refusal) = volley_shots_detail(&statics, &st, "a", &Terrain::absent(), s, &t, true);
+    let r = refusal.expect("cumbersome refusal detail");
+    assert_eq!(r.guns.len(), 1, "{:?}", r.guns);
+    assert_eq!(r.guns[0].why, "no line of sight", "{:?}", r.guns);
+}
+
 /// Sighting off still reads the gate's Ranged Shrouding cut: 18" rifle becomes 12" at a 14.05" gap.
 #[test]
 fn a_shrouded_cut_with_sighting_off_uses_the_gate_reach() {

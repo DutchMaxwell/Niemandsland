@@ -95,3 +95,23 @@ func test_a_base_flush_inside_the_drawn_edge_says_nothing(timeout := 120000) -> 
 func test_a_base_just_past_the_drawn_edge_warns(timeout := 120000) -> void:
 	assert_bool(await _place_at(-1.5, 9.0 + 0.63 - 0.3)).override_failure_message("taken: %s" % [_t.lines]).is_true()
 	assert_int(_t.count(OUTSIDE_LINE)).override_failure_message("0.3 in past the drawn edge warns: %s" % [_t.lines]).is_equal(1)
+
+
+func test_drawn_zones_follow_the_side_in_both_colours(coop: bool, _test_parameters := [[true], [false]]) -> void:
+	_t.main.solo_ai_slots = {3: true} if coop else {}
+	_t.main.solo_coop_table = coop
+	var second := _t.unit("gff", 2, "Bravo", 1, 1, 0.0, 0.0)
+	var units := [_a, second]
+	if coop:
+		units.append(_t.unit("gff", 3, "Computer", 1, 1, 0.0, 0.0))
+	for flipped: bool in [false, true]:
+		_t.main.terrain_overlay.set_deployment_colors_flipped(flipped)
+		for unit: GameUnit in units:
+			var first := (unit == _a or (coop and unit == second)) != flipped
+			var spot := Vector3(-12.0, 0.0, 18.0) * INCH
+			var model := unit.models[0] as ModelInstance
+			model.node.global_position = spot if first else -spot
+			var who := "%s, flipped %s" % [unit.get_name(), flipped]
+			assert_str(_t.main.table_deploy_break(unit, Callable(), true)).override_failure_message(who + " inside").is_empty()
+			model.node.global_position = -model.node.global_position
+			assert_str(_t.main.table_deploy_break(unit, Callable(), true)).override_failure_message(who + " outside").contains("outside its deployment zone")

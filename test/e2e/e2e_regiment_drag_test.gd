@@ -1791,6 +1791,21 @@ func test_deployment_turn_is_still_undoable() -> void:
 	_same(tray, before)
 
 
+func test_start_keeps_the_deployed_facing_of_the_block() -> void:
+	var tray := await _import_block(1)
+	_main.undo_manager.clear()
+	_pivot(tray, [25.0])
+	var deployed := tray.global_transform
+	_pivot(tray, [30.0])
+	assert_str(_main.undo_manager.undo()).starts_with("Rotate")
+	_same(tray, deployed)
+	_armies.start_game()
+	assert_int(_armies.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_str(_main.undo_manager.redo()).is_empty()
+	assert_str(_main.undo_manager.undo()).is_empty()
+	_same(tray, deployed)
+
+
 func test_reset_and_switch_drops_the_undone_pivot() -> void:
 	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
 	var tray := blocks[0]
