@@ -1453,7 +1453,9 @@ func test_a_joined_cast_and_an_earned_advance_leave_the_surviving_rifle_its_shot
 		_main.solo_controller.last_move_paths.append({"model": model, "path": [start, model.node.global_position]})
 	(host.models[0] as ModelInstance).is_alive = false
 	(host.models[2] as ModelInstance).is_alive = false
-	host.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+	for member: GameUnit in [host, hero]:
+		member.unit_properties["moved_round"] = _main.opr_army_manager.current_round
+		member.unit_properties["act_moved_round"] = _main.opr_army_manager.current_round
 	SoloHarness.spend_once_kind(_main, host, ["speed"])
 	_main.seed_tray_rng(5)
 	var runs_before := CoreActivation.ai_runs
