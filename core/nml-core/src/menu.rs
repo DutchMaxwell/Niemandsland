@@ -1242,7 +1242,10 @@ pub(crate) fn fall_back_goal(state: &State, terrain: &Terrain, statics: &[UnitSt
     if geom::length(away) as f64 <= 0.001 { return None; }
     let mut step_in = RETREAT_GOAL_IN;
     if named {
-        let (gap_in, board) = (crate::sim::range_gap_in(state, &state.positions[unit], unit, near), terrain.board_in());
+        // a joined Hero and his unit are one target: the shot counts to the nearer of the two
+        let (target, chain) = (state.attached_to[near].unwrap_or(near), crate::Seams { rules_epoch, hero_attach: true, ..Default::default() });
+        let gap_in = crate::sim::chain_gap_in(state, target, chain, |t| crate::sim::range_gap_in(state, &state.positions[unit], unit, t));
+        let board = terrain.board_in();
         let reach_in = statics[state.roster.profile[unit]].shoot.iter().map(|w| w.range as f64 + w.reach_bonus_in).fold(0.0, f64::max);
         if gap_in <= reach_in { step_in = (reach_in - gap_in - crate::sim::KITE_RANGE_MARGIN_IN).max(0.0); }
         if board.iter().all(|&b| b > 0.0) {

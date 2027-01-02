@@ -7490,7 +7490,7 @@ fn reach_member(state: &State, bearer: usize, u: usize, range: f64, sight: bool,
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
 /// model of its whole chain, the host and its LIVING joined heroes (`gap(t)` measures one chain unit; the table's
 /// `_note_nearest_model_reach`). Older records and a lone host keep `gap(ti)`, byte for byte.
-fn chain_gap_in(state: &State, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> f64 {
+pub(crate) fn chain_gap_in(state: &State, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> f64 {
     let mut best = gap(ti);
     if seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) {
         for &h in state.attached[ti].iter().filter(|&&h| state.alive[h] > 0) {

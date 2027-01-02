@@ -137,6 +137,30 @@ fn an_enemy_higher_up_is_as_far_as_across_the_table() {
     both_at("4 inches higher", walks(&st, &statics, &table(&[]), NEW), [2.75, 0.0]);
 }
 
+/// A Hero and the unit he is joined to are one target, so the nearer base of the two decides whether the shot is kept: here the large base
+/// beside the one whose centre is nearest. With 12" there is no way to go, with 16" a short step. Once the large one has fallen the other counts alone.
+#[test]
+fn a_joined_enemy_hero_and_his_unit_are_one_target() {
+    let joined = |host: usize, gun: i64, large_lives: bool| {
+        let (mut st, statics) = line(&[gun], [0.0, 0.0], [-12.0, 0.0], FAR, false);
+        for (u, r, z) in [(0, 0.5, 0.0), (2, 0.5, 0.0), (3, 1.0, 2.0)] {
+            Rc::make_mut(&mut st.radii)[u] = vec![r * IN2M];
+            if u > 0 { st.positions[u] = vec![[-13.2 * IN2M, 0.0, z * IN2M]]; }
+        }
+        let (hero, mut with, mut of) = (5 - host, vec![Vec::new(); 4], vec![None; 4]);
+        (with[host], of[hero]) = (vec![hero], Some(host));
+        (st.attached, st.attached_to) = (Rc::new(with), Rc::new(of));
+        if !large_lives { (st.alive[3], st.positions[3]) = (0, vec![]); }
+        walks(&st, &statics, &table(&[]), NEW)
+    };
+    for host in [3, 2] {
+        assert!(joined(host, 12, true).is_none(), "unit {host}: the large base is 11.85 inches away, every step back loses the shot");
+        both_at(&format!("unit {host}, 16 inches"), joined(host, 16, true), [3.90, 0.0]);
+        both_at(&format!("unit {host}, the large one has fallen"), joined(host, 12, false), [6.0, 0.0]);
+        both_at(&format!("unit {host}, the large one has fallen, 16 inches"), joined(host, 16, false), [3.55, 0.0]);
+    }
+}
+
 /// A fall back that ends on a marker keeps the whole Advance, as every marker goal: 12" lead round the wall's end to the marker 6" off.
 #[test]
 fn a_fall_back_onto_a_marker_keeps_the_whole_advance() {
