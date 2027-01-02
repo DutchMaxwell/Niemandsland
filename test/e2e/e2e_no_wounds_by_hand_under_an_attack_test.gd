@@ -272,6 +272,42 @@ func test_every_mark_of_an_attack_refuses_until_it_ends(mark: String, test_param
 	_assert_open("after its end", _press.bind("minus_button", foe if foe.get_alive_count() > 0 else shooter))
 
 
+## Removing the joined Hero between the two strikes would leave an empty place at consolidation.
+func test_a_joined_hero_cannot_be_taken_off_between_strikes() -> void:
+	t = await SkirmishTable.boot(self, "O")
+	t.seat_guest(0.5)
+	t.reset()
+	SoloHarness.turn_token(t.main, 1)
+	await t.runner.simulate_frames(2)
+	var att := t.unit("gf", 1, "Att", 3, 3, -12.0, 0.0, {"name": "Blade", "range_in": 0, "attacks": 2, "count": 3, "rules": []})
+	var hero := t.unit("gf", 1, "Captain", 1, 3, -12.0, -1.5, {}, ["Hero"])
+	var line := t.unit("gf", 2, "Line", 6, 1, -4.0, 0.0, {"name": "Claw", "range_in": 0, "attacks": 2, "count": 6, "rules": []})
+	line.unit_properties["defense"] = 6
+	EquipmentDistributor.attach_hero_to_unit(hero, att)
+	assert_object(hero.get_attached_to()).is_same(att)
+	for u: GameUnit in [att, hero, line]:
+		for m: ModelInstance in u.models:
+			m.node.add_to_group("miniature")
+			m.node.reparent(t.main.object_manager)
+	assert_bool(await t.start(att)).is_true()
+	await t.walk(att, 7.0, 0.0, ObjectManager.MovementCap.CHARGE, att.get_alive_models() + hero.get_alive_models())
+	var tried := []
+	var take_off := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("Att strikes") and tried.is_empty():
+			tried.append(_wounds(hero))
+			_press("kill_button", hero)
+			tried.append(_wounds(hero))
+			tried.append(_says_wait())
+	t.main.battle_log.entry_added.connect(take_off)
+	t.main.seed_tray_rng(5)
+	await t.aim(att, line, true)
+	await _until("the charge did not finish", func() -> bool: return t.count("Att activated") == 1)
+	t.main.battle_log.entry_added.disconnect(take_off)
+	assert_array(tried).is_equal([[3], [3], true])
+	assert_int(t.count("Line strikes")).is_equal(1)
+	assert_array(_wounds(hero)).is_equal([3])
+
+
 ## A spell, a Dangerous terrain test and a result that is still rolled count too.
 func test_other_open_dice_refuse_too(mark: String, test_parameters := [["casting"], ["ground_rolling"], ["result"]]) -> void:
 	await _table("H")
