@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 
 const MainScript := preload("res://scripts/main.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ShotFacade := preload("res://test/support/shot_facade.gd")
 const INCH := 0.0254
 
 var _epoch0: int
