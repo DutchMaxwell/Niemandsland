@@ -121,7 +121,7 @@ func test_the_actor_helper_matches_the_core_declaration(mode: String,
 		assert_bool(await _t.start(cult)).override_failure_message(_log()).is_true()
 		await SoloHarness.cast(_t.main, cult, _spell(), [foe], cult)
 		d = _declaration("Cult", "Foe")
-		helper = CoreActivation.cast_actor_name(cult, cult, cult.get_alive_count() > 0)
+		helper = CoreActivation.cast_actor_name(cult, cult)
 	elif mode == "host_fallen":
 		_t = await SkirmishTable.boot(self, "S")
 		var foe := _t.unit("gf", 1, "Foe", 1, 12, 8.0, 0.0, BLADE)
@@ -138,7 +138,7 @@ func test_the_actor_helper_matches_the_core_declaration(mode: String,
 		SoloHarness.fast(_t.main)
 		assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(seer)
 		d = _declaration("Seer", "Foe")
-		helper = CoreActivation.cast_actor_name(seer, guard, false)
+		helper = CoreActivation.cast_actor_name(seer, guard)
 	else:
 		var parts := await _joined_table("G" if mode == "guest" else "H", false)
 		var foe: GameUnit = parts[0]
@@ -146,7 +146,7 @@ func test_the_actor_helper_matches_the_core_declaration(mode: String,
 		var seer: GameUnit = parts[2]
 		var surfaces := await _cast_surfaces(guard, seer, [foe])
 		d = _declaration("Seer", "Foe")
-		helper = CoreActivation.cast_actor_name(seer, guard, guard.get_alive_count() > 0)
+		helper = CoreActivation.cast_actor_name(seer, guard)
 		if mode == "joined":
 			assert_array(surfaces["headlines"]).override_failure_message(_log()).contains("Seer (with Guard) casts %s" % SPELL)
 			assert_array(surfaces["toasts"]).override_failure_message(_log()).contains("Seer (with Guard) resolves %s" % SPELL)

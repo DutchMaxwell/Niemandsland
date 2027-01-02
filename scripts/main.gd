@@ -11243,17 +11243,16 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	if not affordable:
 		return false
 	var detail := ""
-	var host_alive := unit != null and unit.get_alive_count() > 0
 	if casters.size() == 1:
 		var member := casters[0]
-		var actor := CoreActivation.cast_actor_name(member, unit, host_alive)
+		var actor := CoreActivation.cast_actor_name(member, unit)
 		detail = "%s can still cast (%d token%s left)." % [
 			actor, member.casts_current, ("" if member.casts_current == 1 else "s")]
 	else:
 		var names := PackedStringArray()
 		var pools := PackedStringArray()
 		for member in casters:
-			var actor := CoreActivation.cast_actor_name(member, unit, host_alive)
+			var actor := CoreActivation.cast_actor_name(member, unit)
 			names.append(actor)
 			pools.append("%s: %d" % [actor, member.casts_current])
 		detail = "%s can still cast (tokens left — %s)." % [" and ".join(names), ", ".join(pools)]
@@ -11266,7 +11265,7 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 		return true   # the question closed with its activation: nobody answered, and the attack goes no further
 	_solo_cast_asked[unit.get_instance_id()] = rnd   # answered
 	if battle_log != null:
-		var log_actor: String = CoreActivation.cast_actor_name(casters[0], unit, host_alive) if casters.size() == 1 else unit.get_name()
+		var log_actor: String = CoreActivation.cast_actor_name(casters[0], unit) if casters.size() == 1 else unit.get_name()
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			("%s casts before attacking" if cast_first else "%s attacks — cast window passed") % log_actor, false)
 	return cast_first
@@ -11800,9 +11799,8 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 func _solo_pick_caster(casters: Array[GameUnit], unit: GameUnit) -> GameUnit:
 	var card := PromptCard.new("Who casts?", "Each caster has their own spell tokens and spells.", "", "Cancel")
 	card.cancel_value = null
-	var host_alive := unit != null and unit.get_alive_count() > 0
 	for c in casters:
-		var actor := CoreActivation.cast_actor_name(c, unit, host_alive)
+		var actor := CoreActivation.cast_actor_name(c, unit)
 		var b := HouseStyle.action_line("%s (%d)" % [actor, c.casts_current])
 		b.pressed.connect(card.resolve.bind(c))
 		card.rows.add_child(b)
@@ -11864,7 +11862,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
 				or not RadialMenu.caster_members_of(unit).has(member):
 			return
-	var actor_name := CoreActivation.cast_actor_name(member, unit, unit != null and unit.get_alive_count() > 0)
+	var actor_name := CoreActivation.cast_actor_name(member, unit)
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
@@ -11975,10 +11973,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
-	var actor_name := CoreActivation.cast_actor_name(member, unit, unit != null and unit.get_alive_count() > 0)
+	var actor_name := CoreActivation.cast_actor_name(member, unit)
 	var target_label := CoreActivation.cast_target_names(targets)
 	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
-		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [actor_name, spell_name])
 		return
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
@@ -11991,7 +11989,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	# The table is read before the terrain test: from its dice on the board stands as measured.
 	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
 	if stands and member.get_alive_count() == 0:
-		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
+		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % actor_name)
 	if not stands or member.get_alive_count() == 0:
 		CoreActivation.set_cast_pending(unit, false, cast_token)
 		human_cast_resolved.emit(unit)

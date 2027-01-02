@@ -417,11 +417,11 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 
 ## The actor a cast is named by: the core's declaration form. `Seer (with Guard)` while the host lives,
 ## `Seer` alone, `Cult` for a Caster Group.
-static func cast_actor_name(caster: Variant, acting: Variant, host_alive: bool) -> String:
+static func cast_actor_name(caster: Variant, acting: Variant) -> String:
 	if not (caster is GameUnit):
 		return ""
 	var name := (caster as GameUnit).get_name()
-	if host_alive and acting is GameUnit and acting != caster:
+	if acting is GameUnit and acting != caster and (acting as GameUnit).get_alive_count() > 0:
 		return "%s (with %s)" % [name, (acting as GameUnit).get_name()]
 	return name
 
@@ -2466,8 +2466,8 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		_cast_show = cur
 		var c: Dictionary = casts[idx]
 		var acting: Variant = c.get("caster_unit", c["caster"])
-		cur["stage"] = main._solo_stage_begin("%s casts %s" % [cast_actor_name(c["caster"], acting,
-			acting is GameUnit and (acting as GameUnit).get_alive_count() > 0), str(c.get("name", "?"))])
+		cur["stage"] = main._solo_stage_begin("%s casts %s" % [cast_actor_name(c["caster"], acting),
+			str(c.get("name", "?"))])
 	if is_result:
 		cur["result"] = true
 	elif text.contains(" fizzles ") and text.contains("no target remains"):
@@ -2513,7 +2513,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var entry: Dictionary = c.get("spell", {})
 	var acting: Variant = c.get("caster_unit", c["caster"])
-	var actor := cast_actor_name(c["caster"], acting, acting is GameUnit and (acting as GameUnit).get_alive_count() > 0)
+	var actor := cast_actor_name(c["caster"], acting)
 	cur["announce"] = main._solo_show_attack_announce(acting, targets[0], "casts %s at" % name, false, actor,
 		cast_target_names([targets[0]]))
 	cur["toast"] = main._solo_toast_gen
@@ -2573,7 +2573,7 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var base := int(c.get("base_target", 4))   # the planner always sets it; 4 is the book's base cast target
 	var conduit := int(main.solo_controller.caster_conduit(caster).get("mod", 0))
 	var acting: Variant = c.get("caster_unit", caster)
-	var ctx := {"caster": cast_actor_name(caster, acting, acting is GameUnit and (acting as GameUnit).get_alive_count() > 0),
+	var ctx := {"caster": cast_actor_name(caster, acting),
 		"spell": str(c.get("name", "?")), "targets": cast_target_names(_cast_targets(c)),
 		"base": int(SoloController.caster_casting_net(caster, conduit, base)["target"]), "boost": int(c.get("boost", 0))}
 	var desc := _cast_spell_book_text(main, c)
@@ -2678,7 +2678,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var name := str(c.get("name", "?"))
 	var caster: GameUnit = c["caster"]
 	var acting: Variant = c.get("caster_unit", caster)
-	var actor := cast_actor_name(caster, acting, acting is GameUnit and (acting as GameUnit).get_alive_count() > 0)
+	var actor := cast_actor_name(caster, acting)
 	if bool(cur.get("fizzle", false)):
 		await main._solo_stage_phase("Cast")
 		if _table_gone(main, table_no, cur):
@@ -3773,7 +3773,7 @@ static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedString
 ## reason, nothing spent, the activation stays open. True = resolved.
 static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	var acting: Variant = cast.get("caster_unit", unit)
-	var actor := cast_actor_name(cast.get("caster", unit), acting, acting is GameUnit and (acting as GameUnit).get_alive_count() > 0)
+	var actor := cast_actor_name(cast.get("caster", unit), acting)
 	if refuses_re_run(main, unit, "spell"):   # GF 3.6.1 Caster(X): one cast per activation; false = the table refunds the payment
 		return false
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
@@ -3820,7 +3820,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 ## `_run_human_cast_core` asks before the activation begins, so nothing has been spent, asked or started.
 static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
 	var acting: Variant = cast.get("caster_unit", unit)
-	var actor := cast_actor_name(cast.get("caster", unit), acting, acting is GameUnit and (acting as GameUnit).get_alive_count() > 0)
+	var actor := cast_actor_name(cast.get("caster", unit), acting)
 	var why := "%s: no open activation - resolve the cast by hand" % actor
 	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
 	main._show_toast(why)
