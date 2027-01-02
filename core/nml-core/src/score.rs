@@ -32,8 +32,12 @@ fn threat_of(incoming: Incoming, i: usize) -> f64 {
 }
 
 /// `BattleSim.control_gap_in` battle_sim.gd:277-292 — nearest BASE EDGE gap to
-/// the marker in inches, measured HORIZONTALLY (y dropped before the length).
+/// the marker in inches, measured HORIZONTALLY (y dropped before the length). A block's bases are its real ones from epoch 279
+/// (`regiment::marker_gap_in`).
 pub fn control_gap_in(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
+    if let Some(gap) = crate::regiment::marker_gap_in(state, i, obj_pos, state.command_epoch) {
+        return gap;
+    }
     let ps = &state.positions[i];
     if ps.is_empty() {
         return f64::INFINITY;
@@ -62,13 +66,14 @@ pub fn can_hold_marker(state: &State, i: usize, round_no: i64) -> bool {
     state.ambush_arrived_round[i] != round_no
 }
 
-/// One remembered `control_gap_in` answer: the marker's (x, z) and the unit's model (x, z) and base radii it was computed from,
-/// bit for bit, plus the gap.
+/// One remembered `control_gap_in` answer: the marker's (x, z) and the unit's model (x, z), base radii and real bases (a block's
+/// facing, width and depth) it was computed from, bit for bit, plus the gap.
 #[derive(Default)]
 struct GapEnt {
     obj: [u64; 2],
     xz: Vec<[u64; 2]>,
     radii: Vec<u64>,
+    bases: Option<[u64; 3]>,
     gap: f64,
 }
 
@@ -80,17 +85,18 @@ thread_local! {
 const GAP_SLOTS: usize = 8;
 
 /// `control_gap_in(state, i, obj_pos)` remembered across score calls. The gap is a pure function of the marker's (x, z), the
-/// unit's model (x, z) and its base radii (y is dropped, `radii` beyond the model count are never read); an entry is reused
+/// unit's model (x, z), its base radii and a block's real bases (y is dropped, `radii` beyond the model count are never read); an entry is reused
 /// only when ALL of those equal the stored copy bit for bit, so a hit is the value a fresh call returns whatever state, game
 /// or candidate it was computed in. A policy step scores many candidates that differ in one mover: every other unit hits.
 /// Units under three models are cheaper to compute than to compare.
-fn control_gap_memo(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
+pub(crate) fn control_gap_memo(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
     let ps = &state.positions[i];
     if ps.len() < 3 {
         return control_gap_in(state, i, obj_pos);
     }
     let radii = &state.radii[i];
     let obj = [obj_pos[0].to_bits(), obj_pos[2].to_bits()];
+    let bases = crate::regiment::marker_bases(state, i, state.command_epoch).map(|b| b.map(f64::to_bits));
     GAP_MEMO.with(|g| {
         let mut g = g.borrow_mut();
         if g.len() <= i {
@@ -98,7 +104,8 @@ fn control_gap_memo(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
         }
         let slots = &mut g[i];
         let same = |e: &GapEnt| {
-            e.xz.len() == ps.len()
+            e.bases == bases
+                && e.xz.len() == ps.len()
                 && e.radii.len() == radii.len()
                 && e.xz.iter().zip(ps).all(|(a, p)| a[0] == p[0].to_bits() && a[1] == p[2].to_bits())
                 && e.radii.iter().zip(radii).all(|(a, r)| *a == r.to_bits())
@@ -123,7 +130,7 @@ fn control_gap_memo(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
         e.xz.extend(ps.iter().map(|p| [p[0].to_bits(), p[2].to_bits()]));
         e.radii.clear();
         e.radii.extend(radii.iter().map(|r| r.to_bits()));
-        e.gap = gap;
+        (e.bases, e.gap) = (bases, gap);
         gap
     })
 }
