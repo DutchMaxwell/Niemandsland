@@ -12891,6 +12891,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 			whys[str((g as Dictionary).get("why", ""))] = true
 		if whys.size() == 1:
 			var why := str(whys.keys()[0])
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var near: Dictionary = guns[0]
 				for g in guns:
@@ -12928,6 +12930,8 @@ func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -
 		var clause := func(g: Dictionary) -> String:
 			var w := str(g.get("weapon", ""))
 			var why := str(g.get("why", ""))
+			if why.begins_with("Cumbersome: "):
+				return why
 			if why == "out of range":
 				var details: Array = []
 				if g.get("distance_in") != null and g.get("range_in") != null:
