@@ -457,6 +457,29 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## The actor a cast is named by: the core's declaration form. `Seer (with Guard)` while the host lives,
+## `Seer` alone, `Cult` for a Caster Group.
+static func cast_actor_name(caster: Variant, acting: Variant) -> String:
+	if not (caster is GameUnit):
+		return ""
+	var name := (caster as GameUnit).get_name()
+	if acting is GameUnit and acting != caster and (acting as GameUnit).get_alive_count() > 0:
+		return "%s (with %s)" % [name, (acting as GameUnit).get_name()]
+	return name
+
+
+## The core's name for a cast's target list: a lone Hero is named himself, not his fallen squad.
+static func cast_target_names(targets: Array) -> String:
+	var names := PackedStringArray()
+	for t in targets:
+		if not (t is GameUnit):
+			continue
+		var held := chain_holder(t as GameUnit)
+		var named: GameUnit = held if held != null else (t as GameUnit)
+		names.append(named.get_name())
+	return ", ".join(names)
+
+
 ## The member of `unit` whose printed rules answer for it now, the core's answer (`NmlCore.rules_holder`): from version 199 the
 ## joined Hero once the squad's own models are gone (not in AoF: Regiments).
 static func rules_holder(unit: GameUnit) -> GameUnit:
@@ -2417,7 +2440,7 @@ static func sweep_cast_show(main) -> void:
 
 ## True when `cast` is over: the host is gone (`ended`), or its session is no longer `cast.began`. Says the one line (when
 ## `spell_name` names a closed session's wait) and emits `human_cast_resolved` once. Every wait of the cast asks it.
-static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "") -> bool:
+static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "", actor_name := "") -> bool:
 	if unit == null:
 		return true
 	if cast.is_empty():
@@ -2430,7 +2453,7 @@ static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "")
 		cast["said"] = true
 		if main != null and main.has_method("_log_rule_event"):
 			main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
-				unit.get_name(), spell_name])
+				actor_name if not actor_name.is_empty() else unit.get_name(), spell_name])
 	if not bool(cast.get("resolved", false)):
 		cast["resolved"] = true
 		if main != null and main.has_signal("human_cast_resolved"):
@@ -2571,7 +2594,9 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary, c
 		cx["cur"] = cur
 		_cast_show = cur
 		var c: Dictionary = casts[idx]
-		cur["stage"] = main._solo_stage_begin("%s casts %s" % [(c["caster"] as GameUnit).get_name(), str(c.get("name", "?"))])
+		var acting: Variant = c.get("caster_unit", c["caster"])
+		cur["stage"] = main._solo_stage_begin("%s casts %s" % [cast_actor_name(c["caster"], acting),
+			str(c.get("name", "?"))])
 	if is_result:
 		cur["result"] = true
 	elif text.contains(" fizzles ") and text.contains("no target remains"):
@@ -2616,7 +2641,10 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 		(cur["before"] as Dictionary)[(t as GameUnit).unit_id] = main._solo_combined_alive(t)
 	var name := str(c.get("name", "?"))
 	var entry: Dictionary = c.get("spell", {})
-	cur["announce"] = main._solo_show_attack_announce(c.get("caster_unit", c["caster"]), targets[0], "casts %s at" % name, false)
+	var acting: Variant = c.get("caster_unit", c["caster"])
+	var actor := cast_actor_name(c["caster"], acting)
+	cur["announce"] = main._solo_show_attack_announce(acting, targets[0], "casts %s at" % name, false, actor,
+		cast_target_names([targets[0]]))
 	cur["toast"] = main._solo_toast_gen
 	cur["seal"] = main._vfx_seal_begin(c["caster"], entry, entry.get("effect", {}), name)
 	await main._solo_stage_phase("Cast", SoloController.Pace.ANNOUNCE)
@@ -2673,7 +2701,9 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var caster: GameUnit = c["caster"]
 	var base := int(c.get("base_target", 4))   # the planner always sets it; 4 is the book's base cast target
 	var conduit := int(main.solo_controller.caster_conduit(caster).get("mod", 0))
-	var ctx := {"caster": caster.get_name(), "spell": str(c.get("name", "?")), "targets": main._solo_cast_target_label(_cast_targets(c)),
+	var acting: Variant = c.get("caster_unit", caster)
+	var ctx := {"caster": cast_actor_name(caster, acting),
+		"spell": str(c.get("name", "?")), "targets": cast_target_names(_cast_targets(c)),
 		"base": int(SoloController.caster_casting_net(caster, conduit, base)["target"]), "boost": int(c.get("boost", 0))}
 	var desc := _cast_spell_book_text(main, c)
 	if not desc.is_empty():
@@ -2776,6 +2806,8 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	var c: Dictionary = (cx["casts"] as Array)[int(cur["idx"])]
 	var name := str(c.get("name", "?"))
 	var caster: GameUnit = c["caster"]
+	var acting: Variant = c.get("caster_unit", caster)
+	var actor := cast_actor_name(caster, acting)
 	if bool(cur.get("fizzle", false)):
 		await main._solo_stage_phase("Cast")
 		if _table_gone(main, table_no, cur):
@@ -2790,7 +2822,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 			return
 	if not success:
 		main._solo_clear_announce(cur["announce"])
-		await main._solo_show_outcome("%s fails to cast %s" % [caster.get_name(), name], cur)
+		await main._solo_show_outcome("%s fails to cast %s" % [actor, name], cur)
 		if _table_gone(main, table_no, cur):
 			return
 		main._solo_stage_end(int(cur.get("stage", 0)))
@@ -2805,7 +2837,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 			var landed := int((cur["wounds"] as Dictionary).get((t as GameUnit).get_name(), 0))
 			var lost: int = int((cur["before"] as Dictionary).get((t as GameUnit).unit_id, 0)) - main._solo_combined_alive(t)
 			await main._solo_show_outcome("%s: %d hit%s → %d wound%s land — %s loses %d model%s" % [
-				name, hits, ("" if hits == 1 else "s"), landed, ("" if landed == 1 else "s"), (t as GameUnit).get_name(), lost,
+				name, hits, ("" if hits == 1 else "s"), landed, ("" if landed == 1 else "s"), cast_target_names([t]), lost,
 				("" if lost == 1 else "s")], cur)
 			if _table_gone(main, table_no, cur):
 				return
@@ -2813,7 +2845,7 @@ static func _cast_finish_show(main, cx: Dictionary) -> void:
 	if _table_gone(main, table_no, cur):
 		return
 	main._solo_clear_announce(cur["announce"])
-	await main._solo_show_outcome("%s resolves %s" % [caster.get_name(), name], cur)
+	await main._solo_show_outcome("%s resolves %s" % [actor, name], cur)
 	if _table_gone(main, table_no, cur):
 		return
 	main._solo_stage_end(int(cur.get("stage", 0)))
@@ -3871,12 +3903,14 @@ static func tried_spells(main, unit: GameUnit, caster: GameUnit) -> PackedString
 static func human_cast(main, unit: GameUnit, cast: Dictionary, cast_own: Dictionary = {}) -> bool:
 	if cast_ended(main, unit, cast_own):
 		return true
+	var acting: Variant = cast.get("caster_unit", unit)
+	var actor := cast_actor_name(cast.get("caster", unit), acting)
 	if refuses_re_run(main, unit, "spell"):   # GF 3.6.1 Caster(X): one cast per activation; false = the table refunds the payment
 		return false
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
-		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
+		main._show_toast("%s: the cast cannot be resolved - no open activation." % actor)
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
@@ -3907,7 +3941,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary, cast_own: Diction
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
 		_say_core_stopped(main, unit, "spell", r)
 		return true   # its tokens stay spent: the players finish the spell they saw rolled
-	var why := "%s cannot cast %s: %s" % [unit.get_name(), str(cast.get("name", "?")), str(r.get("reason", r["step"]))]
+	var why := "%s cannot cast %s: %s" % [actor, str(cast.get("name", "?")), str(r.get("reason", r["step"]))]
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
 	return false
@@ -3917,7 +3951,9 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary, cast_own: Diction
 ## open): one battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`).
 ## `_run_human_cast_core` asks before the activation begins, so nothing has been spent, asked or started.
 static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
-	var why := "%s: no open activation - resolve the cast by hand" % unit.get_name()
+	var acting: Variant = cast.get("caster_unit", unit)
+	var actor := cast_actor_name(cast.get("caster", unit), acting)
+	var why := "%s: no open activation - resolve the cast by hand" % actor
 	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
 	main._show_toast(why)
 	note_legacy(main, "held_cast", unit, (cast.get("targets", []) as Array) if cast.get("targets") is Array else [], "no_session")

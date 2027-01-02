@@ -456,7 +456,7 @@ func test_a_joined_hero_casts_when_the_group_falls_in_the_same_core_call() -> vo
 		"the Dangerous test killed the group's last model: %s" % [str(_t.lines)]).is_equal(0)
 	assert_int(hero.get_alive_count()).override_failure_message("the joined Hero lives").is_equal(1)
 	assert_str(out["headline"]).override_failure_message(
-		"the Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Triangulation Bots")
+		"the Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer (with Computer Cult) casts Triangulation Bots")
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("core named no caster"))).override_failure_message(
 		"the fallen group's rule raises no warning: %s" % [str(_t.lines)]).is_false()
 	assert_array(group.caster_group_pick()).override_failure_message(
@@ -469,7 +469,7 @@ func test_the_group_casts_first_and_locks_when_it_lives() -> void:
 	assert_int(group.get_alive_count()).override_failure_message(
 		"the group survives all sixes: %s" % [str(_t.lines)]).is_equal(1)
 	assert_str(out["headline"]).override_failure_message(
-		"the second Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Triangulation Bots")
+		"the second Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer (with Computer Cult) casts Triangulation Bots")
 	var first := -1
 	var second := -1
 	for i in _t.lines.size():
@@ -614,7 +614,7 @@ func test_the_groups_surprise_kill_fizzles_only_the_groups_cast_and_the_hero_cas
 	assert_int((out["foe"] as GameUnit).get_alive_count()).override_failure_message(
 		"the burst killed the group's only target: %s" % [str(_t.lines)]).is_equal(0)
 	assert_str(out["headline"]).override_failure_message(
-		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer (with Computer Cult) casts Terror Seeker")
 	assert_array(out["phases"]).override_failure_message(
 		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
 	_assert_surprise_lines()
@@ -626,7 +626,7 @@ func test_the_groups_surprise_kill_fizzles_only_the_groups_cast_and_the_hero_cas
 func test_the_foes_interference_question_opens_before_the_hero_cast() -> void:
 	var out := await _run_surprise_group_and_hero(true)
 	assert_str(out["headline"]).override_failure_message(
-		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer casts Terror Seeker")
+		"the last Cast card names the Hero: %s" % [str(_t.lines)]).is_equal("Seer (with Computer Cult) casts Terror Seeker")
 	assert_array(out["phases"]).override_failure_message(
 		"the Hero's cast has announcement, cast roll and effect phases: %s" % [str(_t.lines)]).is_equal(["Cast", "Cast roll", "Effect"])
 	_assert_surprise_lines()
@@ -636,7 +636,7 @@ func test_the_foes_interference_question_opens_before_the_hero_cast() -> void:
 	if cards.is_empty():
 		return
 	var joined := " | ".join((cards[0] as Array).map(func(x: Variant) -> String: return str(x)))
-	assert_bool(joined.contains("Seer is casting Terror Seeker at Ally.")).override_failure_message(
+	assert_bool(joined.contains("Seer (with Computer Cult) is casting Terror Seeker at Ally.")).override_failure_message(
 		"the question names the Hero and its target: %s" % [joined]).is_true()
 
 

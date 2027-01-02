@@ -93,7 +93,7 @@ func test_the_hero_casts_when_the_group_has_no_tokens() -> void:
 	await _table(0, 1)
 	assert_bool(await _t.start(_guard)).is_true()
 	_t.main.solo_begin_cast(_guard)
-	var picker := await _spell_picker("Seer")
+	var picker := await _spell_picker("Seer (with Guard)")
 	assert_object(picker).override_failure_message("the Hero got no spell picker").is_not_null()
 	if picker == null:
 		return
@@ -102,7 +102,7 @@ func test_the_hero_casts_when_the_group_has_no_tokens() -> void:
 
 @warning_ignore("unused_parameter")
 func test_both_with_tokens_offer_both_and_spend_the_chosen_pool(chosen: String, expected: String,
-		test_parameters := [["Guard", "Guard"], ["Seer", "Seer"]]) -> void:
+		test_parameters := [["Guard", "Guard"], ["Seer", "Seer (with Guard)"]]) -> void:
 	await _table(1, 1)
 	assert_bool(await _t.start(_guard)).is_true()
 	_t.main.solo_begin_cast(_guard)
@@ -117,7 +117,7 @@ func test_both_with_tokens_offer_both_and_spend_the_chosen_pool(chosen: String, 
 	assert_object(picker).override_failure_message("%s got no spell picker" % expected).is_not_null()
 	if picker == null:
 		return
-	await _cast_at_foe(picker, _seer if expected == "Seer" else _guard, _guard if expected == "Seer" else _seer, 1)
+	await _cast_at_foe(picker, _seer if chosen == "Seer" else _guard, _guard if chosen == "Seer" else _seer, 1)
 
 
 func test_the_who_casts_card_shows_each_casters_current_token_number() -> void:
@@ -129,7 +129,7 @@ func test_the_who_casts_card_shows_each_casters_current_token_number() -> void:
 	if card == null:
 		return
 	assert_object(_button_in(card, "Guard (2)")).override_failure_message("the group's token number is not on the card").is_not_null()
-	assert_object(_button_in(card, "Seer (1)")).override_failure_message("the Hero's token number is not on the card").is_not_null()
+	assert_object(_button_in(card, "Seer (with Guard) (1)")).override_failure_message("the Hero's token number is not on the card").is_not_null()
 
 
 func test_the_who_casts_card_shows_the_number_after_one_cast_in_the_same_activation() -> void:
@@ -141,7 +141,7 @@ func test_the_who_casts_card_shows_the_number_after_one_cast_in_the_same_activat
 	if first == null:
 		return
 	_button_in(first, "Seer").pressed.emit()
-	var picker := await _spell_picker("Seer")
+	var picker := await _spell_picker("Seer (with Guard)")
 	assert_object(picker).is_not_null()
 	if picker == null:
 		return
@@ -154,7 +154,7 @@ func test_the_who_casts_card_shows_the_number_after_one_cast_in_the_same_activat
 	if second == null:
 		return
 	assert_object(_button_in(second, "Guard (2)")).is_not_null()
-	assert_object(_button_in(second, "Seer (1)")).override_failure_message("the card did not refresh the Hero's token number").is_not_null()
+	assert_object(_button_in(second, "Seer (with Guard) (1)")).override_failure_message("the card did not refresh the Hero's token number").is_not_null()
 
 
 func test_the_group_casts_when_the_hero_has_no_tokens() -> void:
@@ -176,7 +176,7 @@ func test_the_cast_window_uses_the_heros_tokens_when_the_group_has_none() -> voi
 	assert_object(card).override_failure_message("the group's empty pool hid the Hero's spell window").is_not_null()
 	if card == null:
 		return
-	assert_str(str(card._text_label.text)).contains("Seer can still cast (1 token left).")
+	assert_str(str(card._text_label.text)).contains("Seer (with Guard) can still cast (1 token left).")
 	_button_in(card, "Cast first").pressed.emit()
 	for i in 20:
 		await get_tree().process_frame
@@ -214,7 +214,7 @@ func test_a_second_cast_press_while_who_casts_is_open_shows_no_second_card() -> 
 		await get_tree().process_frame
 	assert_int(_who_casts_cards()).override_failure_message("the second Cast press opened a second chooser").is_equal(1)
 	_button_in(card, "Seer").pressed.emit()
-	var picker := await _spell_picker("Seer")
+	var picker := await _spell_picker("Seer (with Guard)")
 	assert_object(picker).is_not_null()
 	if picker == null:
 		return

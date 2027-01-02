@@ -298,7 +298,7 @@ func test_a_joined_hero_casts_with_his_own_range_ring() -> void:
 	if pick == null:
 		return
 	pick.pressed.emit()
-	var picker := await _spell_picker("Seer")
+	var picker := await _spell_picker("Seer (with Guard)")
 	assert_object(picker).override_failure_message("the Hero's spell picker opens").is_not_null()
 	if picker == null:
 		return
@@ -349,7 +349,7 @@ func test_a_joined_hero_does_not_light_a_foe_only_the_squad_reaches() -> void:
 	if pick == null:
 		return
 	pick.pressed.emit()
-	var picker := await _spell_picker("Seer")
+	var picker := await _spell_picker("Seer (with Guard)")
 	assert_object(picker).override_failure_message("the Hero's spell picker opens").is_not_null()
 	if picker == null:
 		return

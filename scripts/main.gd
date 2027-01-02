@@ -8352,14 +8352,6 @@ func _solo_ai_cast_foes() -> Array:
 	return foes
 
 
-## The joined display label of a cast's target list.
-func _solo_cast_target_label(targets: Array) -> String:
-	var names: PackedStringArray = []
-	for t in targets:
-		names.append((t as GameUnit).get_name())
-	return ", ".join(names)
-
-
 ## Refresh every caster's purple token disc after the AI's token spends (plan-time spends included:
 ## boost helpers and interference sources are known only to the controller, so refresh all).
 func _solo_refresh_caster_markers() -> void:
@@ -10226,7 +10218,8 @@ func _solo_focus_on_unit(unit: GameUnit, lesson_reply := false) -> void:
 
 ## Attack attribution: pulse rings under the shooter (amber) and the target (red), an attack line
 ## between them, and a toast naming both. Returns the created nodes; free via _solo_clear_announce.
-func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: String, log_line := true) -> Array:
+func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: String, log_line := true,
+		shooter_label := "", target_label := "") -> Array:
 	# One live set per side: a stray set of THIS side's from an aborted path never survives, while the other side's
 	# set belongs to a resolver that is still running (a human cast is a detached coroutine).
 	var human := not _solo_is_ai_unit(shooter)
@@ -10234,6 +10227,8 @@ func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: Strin
 	var nodes: Array = []
 	if solo_controller == null:
 		return nodes
+	var shooter_name := shooter_label if not shooter_label.is_empty() else shooter.get_name()
+	var target_name := target_label if not target_label.is_empty() else target.get_name()
 	var from := solo_controller.unit_centre(shooter)
 	var to := solo_controller.unit_centre(target)
 	nodes.append(_solo_spawn_pulse_ring(from, Color(1.0, 0.75, 0.2)))
@@ -10255,9 +10250,9 @@ func _solo_show_attack_announce(shooter: GameUnit, target: GameUnit, verb: Strin
 	add_child(line)
 	PhotoView.mark(line)
 	nodes.append(line)
-	_solo_show_explain("%s %s %s" % [shooter.get_name(), verb, target.get_name()])
+	_solo_show_explain("%s %s %s" % [shooter_name, verb, target_name])
 	if battle_log != null and log_line:   # one-core P3 step 42b: on the core path the core says this line
-		battle_log.log_event(BattleLog.Category.COMBAT, "%s %s %s" % [shooter.get_name(), verb, target.get_name()], true)
+		battle_log.log_event(BattleLog.Category.COMBAT, "%s %s %s" % [shooter_name, verb, target_name], true)
 	if human:
 		_solo_live_announce_human = nodes   # sweep target if the caller's cleanup never runs
 	else:
@@ -11258,14 +11253,16 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 	var detail := ""
 	if casters.size() == 1:
 		var member := casters[0]
+		var actor := CoreActivation.cast_actor_name(member, unit)
 		detail = "%s can still cast (%d token%s left)." % [
-			member.get_name(), member.casts_current, ("" if member.casts_current == 1 else "s")]
+			actor, member.casts_current, ("" if member.casts_current == 1 else "s")]
 	else:
 		var names := PackedStringArray()
 		var pools := PackedStringArray()
 		for member in casters:
-			names.append(member.get_name())
-			pools.append("%s: %d" % [member.get_name(), member.casts_current])
+			var actor := CoreActivation.cast_actor_name(member, unit)
+			names.append(actor)
+			pools.append("%s: %d" % [actor, member.casts_current])
 		detail = "%s can still cast (tokens left — %s)." % [" and ".join(names), ", ".join(pools)]
 	var acts := CoreActivation.still_acts(self, unit)
 	var cast_first: bool = await _solo_ask("Cast window",
@@ -11276,8 +11273,9 @@ func _solo_confirm_cast_first(unit: GameUnit) -> bool:
 		return true   # the question closed with its activation: nobody answered, and the attack goes no further
 	_solo_cast_asked[unit.get_instance_id()] = rnd   # answered
 	if battle_log != null:
+		var log_actor: String = CoreActivation.cast_actor_name(casters[0], unit) if casters.size() == 1 else unit.get_name()
 		battle_log.log_event(BattleLog.Category.GENERAL,
-			("%s casts before attacking" if cast_first else "%s attacks — cast window passed") % unit.get_name(), false)
+			("%s casts before attacking" if cast_first else "%s attacks — cast window passed") % log_actor, false)
 	return cast_first
 
 
@@ -11809,11 +11807,12 @@ func _solo_show_auto_preview(target: GameUnit) -> void:
 
 
 ## Asks which of the unit's casters casts (a Caster Group and its joined Hero both stand).
-func _solo_pick_caster(casters: Array[GameUnit]) -> GameUnit:
+func _solo_pick_caster(casters: Array[GameUnit], unit: GameUnit) -> GameUnit:
 	var card := PromptCard.new("Who casts?", "Each caster has their own spell tokens and spells.", "", "Cancel")
 	card.cancel_value = null
 	for c in casters:
-		var b := HouseStyle.action_line("%s (%d)" % [c.get_name(), c.casts_current])
+		var actor := CoreActivation.cast_actor_name(c, unit)
+		var b := HouseStyle.action_line("%s (%d)" % [actor, c.casts_current])
 		b.pressed.connect(card.resolve.bind(c))
 		card.rows.add_child(b)
 	add_child(card)
@@ -11868,13 +11867,14 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		var table := _table_generation
 		var was_open := CoreActivation.session_open(unit.unit_id)
 		_solo_caster_choice_running = true
-		member = await _solo_pick_caster(casters)
+		member = await _solo_pick_caster(casters, unit)
 		_solo_caster_choice_running = false
 		if member == null or table != _table_generation or _solo_leaving or _solo_game_finished \
 				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
 				or not RadialMenu.caster_members_of(unit).has(member) \
 				or not only_to_look_at().is_empty():
 			return
+	var actor_name := CoreActivation.cast_actor_name(member, unit)
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
 		spells = SpellsRegistry.spells_for_unit(unit)
@@ -11908,7 +11908,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	if spell_lesson:
 		_solo_hide_toast()
 	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
-	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
+	var entry: Dictionary = await picker.pick(actor_name, member.casts_current, entries, spell_lesson)
 	_solo_owner_cancel.erase(owner_key)
 	if entry.is_empty() or not only_to_look_at().is_empty():
 		return
@@ -11927,7 +11927,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 			var reason := "in %s\" + line of sight" if sight_required else "in %s\""
 			var msg := "%s: no legal target for %s " + reason
 			var inches := str(entry.get("range_in", 0)).trim_suffix(".0")
-			var refusal := msg % [unit.get_name(), str(entry.get("name", "?")), inches]
+			var refusal := msg % [actor_name, str(entry.get("name", "?")), inches]
 			battle_log.log_event(BattleLog.Category.GENERAL, refusal)
 			if spell_lesson:
 				_solo_show_toast(refusal + ". Choose Cast again and try another spell.")
@@ -11948,7 +11948,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		range_ring_controller.show_spell_preview(_solo_caster_nodes(ring_member, pick_bearer if ring_member == unit else -1),
 			float(entry.get("range_in", 0)))
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL, cast_pick_prompt(unit.get_name(), side, str(entry.get("name", "?")), cands.size()))
+		battle_log.log_event(BattleLog.Category.GENERAL, cast_pick_prompt(actor_name, side, str(entry.get("name", "?")), cands.size()))
 
 
 ## The cast's target prompt. The article follows the side word ("an enemy", "a friendly"); static + pure for the unit test.
@@ -11987,8 +11987,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
+	var actor_name := CoreActivation.cast_actor_name(member, unit)
+	var target_label := CoreActivation.cast_target_names(targets)
 	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
-		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [actor_name, spell_name])
 		return
 	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
 		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
@@ -12004,13 +12006,13 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if _cast_ended_now(unit, cast_obj):
 		return
 	if stands and member.get_alive_count() == 0:
-		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
+		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % actor_name)
 	if not stands or member.get_alive_count() == 0:
 		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
 	if targets.size() > 1:
-		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
+		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), target_label])
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var own_slot: int = int(sides["own"])
 	var base_target := int(AiEv.core.spell_defaults()["cast_target"])
@@ -12034,10 +12036,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
 		var owner_key := _bind_owner_cancel(dlg.cancel)   # a replaced table and a new round close it like a question card
-		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
+		cast["boost"] = await dlg.ask(actor_name, spell_name, target_label, cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
 		_solo_owner_cancel.erase(owner_key)
-		if _cast_ended_now(unit, cast_obj, spell_name):
+		if _cast_ended_now(unit, cast_obj, spell_name, actor_name):
 			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
@@ -12061,12 +12063,12 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			var holder: GameUnit = (p_helpers[0] as Dictionary)["unit"] as GameUnit
 			var ask_unit := opr_army_manager.get_game_unit_by_id(holder.unit_id.trim_suffix("+"))
 			var opts: Array = range(p_pool + 1).map(func(n: int) -> String: return str(n))
-			var ctx := {"mode": "boost", "caster": member.get_name(), "spell": spell_name,
-				"targets": _solo_cast_target_label(targets), "base": maxi(2, cast_target - int(cast["boost"])),
+			var ctx := {"mode": "boost", "caster": actor_name, "spell": spell_name,
+				"targets": target_label, "base": maxi(2, cast_target - int(cast["boost"])),
 				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
 			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
 				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
-			if _cast_ended_now(unit, cast_obj, spell_name):
+			if _cast_ended_now(unit, cast_obj, spell_name, actor_name):
 				return
 			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
 			if add > 0:
@@ -12108,7 +12110,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not payers.has(su):
 			payers.append(su)
-	if _cast_ended_now(unit, cast_obj, spell_name):
+	if _cast_ended_now(unit, cast_obj, spell_name, actor_name):
 		return
 	var paid_before := {}
 	for payer in payers:
@@ -12122,7 +12124,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		refusal = solo_controller._apply_core_cast_payment(member, threshold, threshold, spell_name,
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
-		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
+		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [actor_name, spell_name, refusal])
 		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
@@ -12141,8 +12143,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 ## The cast `cast_obj` is over (the host is gone, its activation ended): its flag goes and true = this caller returns at once.
 ## The one ask after every wait of a human cast (core_activation's `cast_ended` holds the once-only end and its resolved).
 ## Nothing is paid yet when it is asked, so nothing is given back: one line and one `human_cast_resolved` per cast.
-func _cast_ended_now(unit: GameUnit, cast_obj: Dictionary, spell_name := "") -> bool:
-	if not CoreActivation.cast_ended(self, unit, cast_obj, spell_name):
+func _cast_ended_now(unit: GameUnit, cast_obj: Dictionary, spell_name := "", actor_name := "") -> bool:
+	if not CoreActivation.cast_ended(self, unit, cast_obj, spell_name, actor_name):
 		return false
 	CoreActivation.set_cast_pending(unit, false, cast_obj)
 	return true
