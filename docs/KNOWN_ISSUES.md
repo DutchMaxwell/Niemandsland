@@ -63,8 +63,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
 - **Deployment saves from 0.3.17 and older.** Such a save does not say where deployment stood. **Start Game** says so and makes the roll-off again.
-- **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
-  **Workaround.** Set the unit down once more by hand.
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
 - **Wrong reason for a refused shot.** If a rule such as Cumbersome stops a catapult from shooting after it moves, the game says the target is out of range. The game correctly refuses the shot but gives the wrong reason. **0.3.18**
 - **Destroyed charge target.** If NACHTMAHR destroys its charge target with a spell, the battle log says the charge fell infinitely short. Only the message is wrong.
