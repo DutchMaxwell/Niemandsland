@@ -15,7 +15,8 @@ fn led(mut st: State, host: usize, k: usize) -> State {
     (st.regiment[3], st.alive[3]) = (None, 1);
     st.alive[host] -= 1;
     let mut radii = (*st.radii).clone();
-    (radii[host].truncate(st.positions[host].len()), radii[3].truncate(1));
+    radii[host].truncate(st.positions[host].len());
+    radii[3].truncate(1);
     let (mut attached, mut attached_to) = ((*st.attached).clone(), (*st.attached_to).clone());
     (attached[host], attached_to[3]) = (vec![3], Some(host));
     (st.radii, st.attached, st.attached_to) = (Rc::new(radii), Rc::new(attached), Rc::new(attached_to));
