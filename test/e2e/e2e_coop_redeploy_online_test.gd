@@ -636,7 +636,7 @@ func test_a_saved_phase_and_its_question_go_together(timeout := 120000) -> void:
 	var placing: Dictionary = saved.duplicate(true)
 	placing["deploy_fsm"]["phase"] = "main"
 	var nobody: Dictionary = saved.duplicate(true)
-	nobody["redeploy_coop"]["seat"] = 0
+	nobody["redeploy_coop"]["seat"] = 0.0   # a number as the file reader gives it
 	for broken: Dictionary in [without, placing, nobody]:
 		Setup.restore_checkpoint(hmain, broken)
 		await E2EBoot.settle(get_tree(), 4)
