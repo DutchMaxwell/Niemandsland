@@ -2427,6 +2427,8 @@ static func abandon_cast(main) -> bool:
 	main._table_generation += 1
 	end_cast_token()
 	sweep_cast_show(main)
+	if not push_pick.is_empty():
+		skip_push_pick()   # the cast's own push-spot wait answers skip; its rings leave with the waiter
 	if caster == null: return true
 	if not cast.is_empty():
 		cast["ended"] = true
