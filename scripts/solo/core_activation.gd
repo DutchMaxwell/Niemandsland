@@ -699,7 +699,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1, 
 			stamped["form"] = plain
 	var h := _capture_standing_on(sc, start if not replay.is_empty() or has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
-		_once_seen = {"h": h, "mods": _once_sigs(main) if replay.is_empty() else replay.mods,
+		_once_seen = {"core_id": core.get_instance_id(), "h": h, "mods": _once_sigs(main) if replay.is_empty() else replay.mods,
 			"figures": _living_figures(main), "form": stamped.get("form", last_plain)}
 	return h
 
@@ -850,6 +850,18 @@ static func _capture_board(sc: SoloController, stamp: Callable, viewer: int, gat
 	return h
 
 
+static func _has_ai_start(core: Object, h: int) -> bool:
+	return h != 0 and h == _once_seen.get("h", 0) and core.get_instance_id() == _once_seen.core_id
+
+
+## A core can give a released number to any capture, including the temporary board for a caster pick.
+static func capture_plain(core: Object, plain: Dictionary) -> int:
+	var h := int(core.capture_plain(plain))
+	if _has_ai_start(core, h):
+		_once_seen = {}
+	return h
+
+
 ## Fills the Caster Group bearer into `plain` for every eligible unit that stores none, so the core reads the caster the
 ## card shows: the open activation's caster, slot 0 for a locked old row without a number, else the core's ranked default
 ## on the board as it is (`NmlCore.caster_group_default`). Nothing is stored on the unit. `h` = an open handle on `plain`
@@ -881,7 +893,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			continue
 		pending.append(uid)
 	if pending.is_empty() and writes.is_empty():
-		return (int(core.capture_plain(plain)) if keep else 0) if h == 0 else h
+		return (capture_plain(core, plain) if keep else 0) if h == 0 else h
 	var cap_units := {}
 	for uid in units:
 		var row: Dictionary = (units[uid] as Dictionary).duplicate(false)
@@ -896,7 +908,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 	var cap_plain := plain.duplicate(false)
 	cap_plain["units"] = cap_units
 	if h == 0:
-		h = int(core.capture_plain(cap_plain))
+		h = capture_plain(core, cap_plain)
 		if h == 0:
 			for uid in slots:
 				(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
@@ -910,7 +922,7 @@ static func fill_casters(core: Object, plain: Dictionary, state: Dictionary, h: 
 			changed = true
 	if changed:
 		core.release(h)
-		h = int(core.capture_plain(cap_plain))
+		h = capture_plain(core, cap_plain)
 	for uid in slots:
 		(units[uid] as Dictionary)["caster_bearer"] = int(cap_units[uid]["caster_bearer"])
 	return h
@@ -3364,18 +3376,19 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	# before resolving any crossing strike or volley, including all split targets. The caller owns the old board.
 	var original := _once_seen
 	var board := ai_board_for(main, unit, h)
+	var borrowed := _once_seen
 	var core := _board_core
 	var took := await run_ai_on_board(main, unit, report, target, board, shots, owns_dangerous, rest)
 	if board != h and board != 0:
 		core.release(board)
-		if _once_seen.h == board:
+		if is_same(_once_seen, borrowed):
 			_once_seen = original   # the caller may retry on its original handle
 	return took
 
 
 ## The caller owns both handles when the answer differs.
 static func ai_board_for(main, unit: GameUnit, h: int) -> int:
-	if h == 0 or h != _once_seen.h or _once_seen.figures == _living_figures(main):
+	if h == 0 or not _has_ai_start(main.solo_controller._core_node_ready(), h) or _once_seen.figures == _living_figures(main):
 		return h
 	return capture(main, true, unit, -1, _once_seen)
 
@@ -3465,7 +3478,7 @@ static func run_ai_on_board(main, unit: GameUnit, report: Dictionary, target: Ga
 		if st["first"] and dice > 0:
 			_dangerous_mismatch(unit, dice, "it threw no die")
 		ai_runs += 1
-		if shows:   # an exchange was fought (the table's `_solo_consume_once_mods` follows a volley, never a bare Dangerous test or cast)
+		if shows and _has_ai_start(main.solo_controller._core_node_ready(), h):   # after a volley, never a bare Dangerous test or cast
 			var kept: Array = (cx.get("casts", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("name", "")))
 			for d in r.get("delta", []):   # what the core left standing after the volley is not late
 				kept.append_array((d.get("beat_buffs_left", []) as Array).map(func(b: Dictionary) -> String: return str(b.get("name", ""))))
@@ -4983,8 +4996,8 @@ static func _land_buffs(main, gu: GameUnit, d: Dictionary, move_kind: int = -1) 
 ## record it knew (`_land_buffs`), and spends them with the table's own exchange spend (`_solo_spend_once_mods`: its roles, scope, log line,
 ## wire message). Test seam: false = the old behaviour.
 static var land_late_once := true
-## The once-records the table held when handle `h` was captured: {"h": h, "mods": {unit instance id: [record signature, ...]}}.
-static var _once_seen := {"h": 0, "mods": {}, "figures": {}, "form": {}}
+## The AI start form, living figures and once-records belong to one handle on one core.
+static var _once_seen := {}
 
 
 ## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).
@@ -5017,7 +5030,7 @@ static func _once_sigs(main) -> Dictionary:
 ## standing (`beat_buffs_left`: a rule the volley did not use, as a Furious Buff). The pick per unit is the rules core's
 ## (`NmlCore.late_once_ids`: the occurrence-keeping difference against the capture, the stale or zero handle); the spend stays the table's.
 static func land_late_once_records(main, h: int, attacker: GameUnit, targets: Array, skip: Array = []) -> void:
-	if not land_late_once:
+	if not land_late_once or _once_seen.is_empty():
 		return
 	var sides: Array = [[attacker, ["attacker_own", "grant", "range"]]]
 	for t in targets:

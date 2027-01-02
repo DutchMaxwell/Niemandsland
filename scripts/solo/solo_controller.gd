@@ -3350,7 +3350,7 @@ func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
 			_core_header_done = true
 			_core_header_by_planner = false
 		if _core_header_done:
-			h = int(core.capture_plain(BattleSim.state_to_plain(st)))
+			h = CoreActivation.capture_plain(core, BattleSim.state_to_plain(st))
 	var v := str(core.mission_winner(h, args))
 	if h != 0:
 		core.release(h)

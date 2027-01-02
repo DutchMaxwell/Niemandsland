@@ -376,6 +376,28 @@ func test_a_melee_ends_the_same_on_a_unit_moved_meanwhile(before: bool, dx: floa
 	assert_dict(left[1]).override_failure_message("moved:\n%s\nunmoved:\n%s" % [left[1], left[0]]).is_equal(left[0])
 
 
+## A plain capture can reuse a released AI board number without inheriting its formation.
+func test_a_plain_board_reusing_the_computers_number_uses_its_own_units() -> void:
+	await _table("A")
+	var units := _shooter_and_line(2)
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var old := CoreActivation.capture(_t.main, true)
+	assert_int(old).is_not_equal(0)
+	core.release(old)
+	var extra := _t.unit("gf", 1, "Reserve", 1, 1, 16.0, 10.0)
+	_spawned([extra])
+	var h := CoreActivation.capture(_t.main)
+	assert_int(h).is_equal(old)
+	var before := CoreActivation.capture_calls
+	_t.main.seed_tray_rng(5)
+	var took := await CoreActivation.run_ai(_t.main, units[0], {"unit": units[0], "moved": false,
+		"action": AiDecision.Action.HOLD}, units[1], h)
+	core.release(h)
+	assert_bool(took).is_true()
+	assert_int(CoreActivation.capture_calls - before).is_equal(0)
+	_assert_landed(units[1], "Hold")
+
+
 ## A change in the gunner's wounds counts even when every figure is still on the table.
 func test_only_a_change_of_wounds_refreshes_the_plain_shot(hurt: bool, test_parameters := [[false], [true]]) -> void:
 	await _table("A")

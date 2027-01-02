@@ -3288,7 +3288,7 @@ func _solo_core_round_end() -> int:
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
 				var plain := BattleSim.state_to_plain(st)
 				AiActRecorder._stamp_gate_reads(st, plain)
-				h = int(core.capture_plain(plain))
+				h = CoreActivation.capture_plain(core, plain)
 	var r: Dictionary = core.round_end(h, words) if core != null and h != 0 else {}
 	if core != null and h != 0:
 		core.release(h)
@@ -8244,10 +8244,10 @@ func _solo_core_expire_round_buffs() -> Dictionary:
 		push_error("one core: NmlCore unavailable for round spell expiry")
 		return {}
 	core.set_repo_root(CoreAssets.root())
-	var h: int = int(core.capture_plain({
+	var h := CoreActivation.capture_plain(core, {
 		"round": opr_army_manager.current_round if opr_army_manager != null else 1,
 		"units": units,
-	}))
+	})
 	if h <= 0:
 		push_error("one core: round spell expiry capture refused (%s)" % str(core.last_error()))
 		return {}
@@ -11169,7 +11169,7 @@ func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
 				var plain := BattleSim.state_to_plain(st)
 				AiActRecorder._stamp_gate_reads(st, plain)
-				h = int(core.capture_plain(plain))
+				h = CoreActivation.capture_plain(core, plain)
 	for pair in temp_nodes:
 		(pair[0] as ModelInstance).node = null
 		remove_child(pair[1] as Node)
