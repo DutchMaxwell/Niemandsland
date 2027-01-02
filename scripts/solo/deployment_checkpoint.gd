@@ -82,16 +82,12 @@ func restore(main: Node, saved: Variant) -> void:
 	guide["phase_placed"] = placed
 	guide["human_placed"] = guide.get("human_placed", {})
 	guide.erase("wait_reason")   # the closes are gone too; a wait is said again when it is true again
-	var roomless: bool = not main.network_manager.is_multiplayer_active()
-	var asked := roomless and str(guide["phase"]) == "redeploy"   # the room's question becomes this table's own
-	if roomless and (asked or str(guide["phase"]) == "done"):
+	if str(guide["phase"]) == "done" and not main.network_manager.is_multiplayer_active():
 		guide["phase"] = "main" if (guide["human_scouts"] as PackedStringArray).is_empty() else "scout"
 		guide["human_out"] = false   # no shared start to wait for here: "Done" finishes the guide
 	main._solo_deploy_fsm = guide
 	main._redeploy_setup.restore(entry.get("redeploy", []) as Array)
 	main._redeploy_setup.restore_coop(main, entry.get("redeploy_coop", {}) as Dictionary)
-	if asked:
-		main._redeploy_setup.coop_drop(main)
 	var sc: SoloController = main.solo_controller
 	sc._redeploy_done = bool(entry.get("redeploy_done", false))
 	sc._deploy_objectives = _markers_of(main)
@@ -113,8 +109,6 @@ func restore(main: Node, saved: Variant) -> void:
 		main._sync_coop_redeploy_panel()
 	elif str(guide["phase"]) != "done":
 		main._solo_deploy_show_human_turn()
-	if asked:
-		main._redeploy_setup.refuses_start(main)   # the solo way: this side is asked again, if it has a turn left
 	main.sync_scout_phase_overlay()
 
 

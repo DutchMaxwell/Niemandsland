@@ -378,12 +378,6 @@ func _coop_pieces(gu: GameUnit) -> Dictionary:
 	return out
 
 
-## A table loaded without its room: the unit in hand goes back and the question is dropped.
-func coop_drop(main: Node) -> void:
-	_coop_back(main)
-	_coop.clear()
-
-
 ## The unit in hand goes back to where it stood, on every table. False = that place is taken now, and nothing moves.
 func _coop_back(main: Node) -> bool:
 	if not _coop_sound(main):

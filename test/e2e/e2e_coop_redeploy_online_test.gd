@@ -602,46 +602,6 @@ func test_choosing_another_unit_gives_the_first_its_vanguard_origin_back(timeout
 	_assert_origin(a, at, "the origin of the place it went back to")
 
 
-func test_a_table_loaded_without_its_room_puts_the_unit_back_and_asks_the_solo_way(timeout := 120000) -> void:
-	var room := await _boot_room()
-	var hmain: Node = room["hmain"]
-	var a := _mirror_unit(room, 1, "u_a", "HostAlpha", Vector3(-0.45, 0.0, -0.45), ["Re-Deployment"])
-	var b := _mirror_unit(room, 1, "u_b", "HostBeta", Vector3(-0.15, 0.0, -0.45))
-	_mirror_unit(room, 3, "u_ai", "NachtOne", Vector3(0.55, 0.0, 0.45))
-	await _open_question(room)
-	var at := _node(a).global_position
-	await _drag_node(room, hmain, _node(a), Vector3(-0.45, 0.0, -0.30))
-	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
-	var cards: Array = []
-	hmain.child_entered_tree.connect(func(n: Node) -> void:
-		if n is PromptCard and (n as PromptCard).title == "Re-Deployment":
-			cards.append(n))
-	hmain.network_manager.connected = false
-	hmain.network_manager.table_number.leave_room()   # as a disconnect does: this table belongs to no room
-	Setup.restore_checkpoint(hmain, saved)
-	await E2EBoot.settle(get_tree(), 8)
-	assert_bool(Setup.checkpoint_lost(hmain)).is_false()
-	assert_dict(Setup.coop_redeploy_state(hmain)).is_empty()
-	assert_vector(_node(a).global_position).override_failure_message("the unit in hand goes back").is_equal_approx(at, Vector3(0.02, 0.05, 0.02))
-	assert_int(cards.size()).override_failure_message("the solo question, before anything else moves").is_equal(1)
-	if cards.is_empty():
-		return
-	(cards[0] as PromptCard).resolve(true)
-	await E2EBoot.settle(get_tree(), 4)
-	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
-	Setup.press_start(hmain)
-	await E2EBoot.settle(get_tree(), 8)
-	assert_int(_count_log(hmain, "Re-Deployment: P1 removes HostBeta")).is_equal(1)
-	assert_int(cards.size()).override_failure_message("the carrier's second turn is asked").is_equal(2)
-	if cards.size() < 2:
-		return
-	(cards[1] as PromptCard).resolve(false)
-	await E2EBoot.settle(get_tree(), 4)
-	Setup.press_start(hmain)
-	await E2EBoot.settle(get_tree(), 8)
-	assert_bool(_playing(hmain)).override_failure_message("Start finishes the step: %s" % Setup.last_toast(hmain)).is_true()
-
-
 func test_a_press_that_outlives_its_question_chooses_nothing(timeout := 120000) -> void:
 	var room := await _boot_room()
 	var hmain: Node = room["hmain"]
@@ -698,20 +658,12 @@ func test_a_unit_whose_old_place_is_taken_stays_and_no_other_is_chosen(timeout :
 	assert_float(dropped.distance_to(at)).override_failure_message("fixture: the unit moved").is_greater(0.2)
 	var land: Node3D = hmain.terrain_overlay   # a wall moved onto the old place
 	land.grid_cells[land.world_to_cell(at)] = land.TerrainType.CONTAINER
-	var saved: Variant = JSON.parse_string(JSON.stringify(Setup.capture_checkpoint(hmain)))
 	var second := _node(b).global_position
 	await _drag_node(room, hmain, _node(b), Vector3(0.05, 0.0, -0.45))
 	assert_vector(_node(a).global_position).override_failure_message("it stays where it was put down").is_equal_approx(dropped, Vector3(0.002, 0.002, 0.002))
 	assert_vector(_node(b).global_position).override_failure_message("no other unit is chosen").is_equal_approx(second, Vector3(0.002, 0.002, 0.002))
 	assert_str(_hand(hmain)).is_equal("u_a")
 	assert_str(Setup.last_toast(hmain)).contains("HostAlpha cannot go back, its old place is taken. Press Ready or Pass.")
-
-	hmain.network_manager.connected = false
-	hmain.network_manager.table_number.leave_room()
-	Setup.restore_checkpoint(hmain, saved)
-	await E2EBoot.settle(get_tree(), 8)
-	assert_dict(Setup.coop_redeploy_state(hmain)).is_empty()
-	assert_vector(_node(a).global_position).override_failure_message("loaded alone, it stays too").is_equal_approx(dropped, Vector3(0.02, 0.05, 0.02))
 
 
 func test_a_damaged_origin_or_a_foreign_unit_leaves_the_hand_empty(timeout := 120000) -> void:
