@@ -769,14 +769,14 @@ pub(crate) const SLIDE_HINT: &str = "Slide along the edge to reach more models."
 fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, name: &str) -> String {
     let reason = format!("{name}: a charge ends in contact.");
     let Some(here) = stood(state, u, placed) else { return reason };
-    let gap = crate::regiment::rects_gap_m(&standing_rects(&here, u), &here, target);
+    let Some(gap_in) = units_gap_in(&here, u, target) else { return reason };
     let count = charge_sides(state, u, target).into_iter().flatten().find_map(|arc| {
         let wall = side_rect(state, target, arc)?;
         if !lies_on(state, u, &wall, placed) { return None; }
         front_contact(&here, u, target, arc, Pose::from(&block(state, target)?))
     }).map_or(0, |(models, _)| models);
-    let next = if gap > SNAP_M {
-        format!("Move {:.1}\" closer.", (gap / IN2M).max(0.1))
+    let next = if gap_in > SNAP_M / IN2M {
+        format!("Move {:.1}\" closer.", gap_in.max(0.1))
     } else {
         SLIDE_HINT.to_owned()
     };
