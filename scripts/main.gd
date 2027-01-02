@@ -3725,6 +3725,8 @@ func _on_left_as_guest() -> void:
 		return
 	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
+	if not only_to_look_at().is_empty():
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_stop_play()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
@@ -3768,6 +3770,8 @@ func _host_goes_away() -> void:
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
+	if not only_to_look_at().is_empty():
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_let_go()
 
 
@@ -10025,6 +10029,15 @@ func _close_own_questions() -> void:
 			(_solo_owner_cancel[key] as Callable).call()
 
 
+## The card of the broken cast leaves (its boost or interference dialog); the spell list and "Who casts?" before it too.
+func _close_cast_cards(cast_open: bool) -> void:
+	for n in get_children():
+		if n is InterferenceDialog:
+			if cast_open: n.cancel()
+		elif n is SpellPickerDialog: n.dismiss()
+		elif n is PromptCard and (n as PromptCard).title == "Who casts?": n.resolve(null)
+
+
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
 ## already-stored answer untouched.
 func _rpc_request_cancelled(req: int, rs: String, occurrence: String = "") -> void:
@@ -11869,7 +11882,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		_solo_caster_choice_running = false
 		if member == null or table != _table_generation or _solo_leaving or _solo_game_finished \
 				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
-				or not RadialMenu.caster_members_of(unit).has(member):
+				or not RadialMenu.caster_members_of(unit).has(member) \
+				or not only_to_look_at().is_empty():
 			return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
@@ -11906,7 +11920,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
 	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	_solo_owner_cancel.erase(owner_key)
-	if entry.is_empty():
+	if entry.is_empty() or not only_to_look_at().is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var cands: Array = []
@@ -11971,6 +11985,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	if not only_to_look_at().is_empty():
+		return
 	if _refuse_foreign_activation(unit):
 		return
 	if _refuse_not_started_activation():
@@ -11989,15 +12005,18 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	if CoreActivation.result_pending(self):
 		return
-	var cast_token := CoreActivation.set_cast_pending(unit, true)
-	var began := CoreActivation.session_of(unit)
+	var cast_obj: Dictionary = CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
+	if _cast_ended_now(unit, cast_obj):
+		return
 	# The table is read before the terrain test: from its dice on the board stands as measured.
 	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
+	if _cast_ended_now(unit, cast_obj):
+		return
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
-		CoreActivation.set_cast_pending(unit, false, cast_token)
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
 	if targets.size() > 1:
@@ -12028,7 +12047,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
 		_solo_owner_cancel.erase(owner_key)
-		if _cast_called_off(unit, began, spell_name):
+		if _cast_ended_now(unit, cast_obj, spell_name):
 			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
@@ -12057,7 +12076,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
 			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
 				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
-			if _cast_called_off(unit, began, spell_name):
+			if _cast_ended_now(unit, cast_obj, spell_name):
 				return
 			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
 			if add > 0:
@@ -12099,6 +12118,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not payers.has(su):
 			payers.append(su)
+	if _cast_ended_now(unit, cast_obj, spell_name):
+		return
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
@@ -12112,28 +12133,29 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
-		CoreActivation.set_cast_pending(unit, false, cast_token)
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
-	var resolved: bool = await CoreActivation.human_cast(self, unit, cast)
+	var resolved: bool = await CoreActivation.human_cast(self, unit, cast, cast_obj)
+	if CoreActivation.cast_ended(self, unit, cast_obj):
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
+		return
 	if not resolved:   # a refusal before any die leaves nothing spent, as the table's payment had not happened yet
 		for payer in payers:
 			payer.set_caster_points(int(paid_before[payer.unit_id]))
 			solo_controller._broadcast_casts(payer)
-	CoreActivation.set_cast_pending(unit, false, cast_token)
+	CoreActivation.set_cast_pending(unit, false, cast_obj)
 	human_cast_resolved.emit(unit)
 
 
-## While the boost of a spell was asked for, the activation `began` that casts it ended (a sorted or replaced table, a new round): the spell ends too.
-## Nothing is paid yet, so nothing is given back. An activation that the unit has begun since stays as it is.
-func _cast_called_off(unit: GameUnit, began: Dictionary, spell_name: String) -> bool:
-	if is_same(began, CoreActivation.session_of(unit)):
+## The cast `cast_obj` is over (the host is gone, its activation ended): its flag goes and true = this caller returns at once.
+## The one ask after every wait of a human cast (core_activation's `cast_ended` holds the once-only end and its resolved).
+## Nothing is paid yet when it is asked, so nothing is given back: one line and one `human_cast_resolved` per cast.
+func _cast_ended_now(unit: GameUnit, cast_obj: Dictionary, spell_name := "") -> bool:
+	if not CoreActivation.cast_ended(self, unit, cast_obj, spell_name):
 		return false
-	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
-		unit.get_name(), spell_name])
-	human_cast_resolved.emit(unit)
+	CoreActivation.set_cast_pending(unit, false, cast_obj)
 	return true
-
 
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:

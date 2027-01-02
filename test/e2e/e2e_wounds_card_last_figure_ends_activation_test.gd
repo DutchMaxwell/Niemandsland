@@ -182,14 +182,14 @@ func test_online_a_received_kill_while_casting_is_silent_and_waits() -> void:
 	_t.unit("aof", 2, "Foe", 1, 1, 10.0, 0.0)
 	assert_bool(await _t.start(mine)).is_true()
 	assert_bool(CoreActivation._sessions.has(mine.unit_id)).override_failure_message("fixture: no open session").is_true()
-	CoreActivation._sessions[mine.unit_id]["casting"] = true
+	CoreActivation._sessions[mine.unit_id]["casting"] = {"token": 1}
 	_spell_toasts = 0
 	_t.main.get_node("UI").child_entered_tree.connect(_count_spell_toast)
 	_t.net._deliver(2, {"t": "rpc", "p": {"m": "sync_model_wounds", "a": [mine.unit_id, 0, 0, false]}})
 	await _t.runner.simulate_frames(6)
 	assert_int(_spell_toasts).override_failure_message("the waiting end filled the screen with the spell toast").is_equal(0)
 	assert_bool(mine.is_activated).override_failure_message("the received kill ended the activation while a spell was open").is_false()
-	CoreActivation._sessions[mine.unit_id]["casting"] = false
+	CoreActivation._sessions[mine.unit_id]["casting"] = {}
 	await _t.runner.simulate_frames(6)
 	assert_bool(mine.is_activated).override_failure_message("the end was lost after the spell closed").is_true()
 
