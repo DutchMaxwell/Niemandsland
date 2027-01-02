@@ -297,6 +297,80 @@ func test_a_guest_takes_back_the_first_deployment_to_the_tray(
 	assert_array(_told(u)).is_equal([[null, 0]])
 
 
+## After advancing 6" from A, deploy again at B. Taking back B returns the figure to its advance, still measured from A.
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_a_second_deployment_after_advancing(
+		computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	_says(2, u, _stands(u))
+	var a: Array = _told(u).back()[0]
+	_put(u, 0.0, 18.0)
+	var advanced := _stands(u)
+	_put(u, 8.0, 12.0)
+	_says(2, u, _stands(u))
+	assert_array(u.unit_properties[FROM]).is_equal(_stands(u))
+	_t.net.wire.clear()
+	_put(u, 0.0, 18.0)
+	_says(2, u, a.duplicate(true))
+	assert_array(_stands(u)).is_equal(advanced)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	assert_array(_told(u)).is_equal([[a, 0]])
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "deploy_refused")).is_empty()
+	var reply: Variant = _told(u).back()[0]
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	u.unit_properties.erase(FROM)
+	_says(1, u, reply)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	_put(u, 0.0, 24.0)
+	assert_str(VanguardPlacement.new(_t.main).verdict(u, "outside")).contains(
+		"reaches %.1f\" from where it was deployed" % (12.0 + _radius_in(u)))
+
+
+@warning_ignore('unused_parameter')
+func test_a_guest_takes_back_two_deployments_then_deploys_at_the_same_spot(
+		computer: bool, test_parameters := [[true], [false]]) -> void:
+	var u := await _room(computer)
+	var a := _stands(u)
+	_says(2, u, a)
+	_put(u, 8.0, 12.0)
+	_says(2, u, _stands(u))
+	_put(u, 0.0, 12.0)
+	_says(2, u, a)
+	assert_array(u.unit_properties[FROM]).is_equal(a)
+	_put(u, 32.0, 12.0)
+	_says(2, u, null)
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	_t.net.wire.clear()
+	_put(u, 0.0, 12.0)
+	_says(2, u, _stands(u))
+	assert_array(u.unit_properties[FROM]).is_equal(a)
+	assert_array(_told(u)).is_equal([[a, 0]])
+
+
+## An empty origin counts only once issued. Sort Table, a fresh guide and battle start all end that history.
+@warning_ignore('unused_parameter')
+func test_a_guest_can_only_restore_origins_from_this_deployment(
+		reset: String, test_parameters := [["sort"], ["forget"], ["battle"]]) -> void:
+	var u := await _room(true)
+	var a := _stands(u)
+	_t.net.broadcast_unit_property(u, FROM, null)
+	_says(2, u, a)
+	_says(2, u, null)
+	assert_bool(u.unit_properties.has(FROM)).is_false()
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(a)
+	match reset:
+		"sort": u.reset_to_import_state()
+		"forget": VanguardPlacement.new(_t.main).forget()
+		"battle": VanguardPlacement.new(_t.main).close()
+	_put(u, 8.0, 12.0)
+	_says(2, u, a)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+	_says(2, u, null)
+	assert_array(u.unit_properties.get(FROM, [])).is_equal(_stands(u))
+
+
 ## Somebody drags the unit of another person. In a room with a computer seat the zones are the room's, and it counts. Between two people
 ## this table knows its own player's edge alone, so it writes no spot and says none.
 @warning_ignore('unused_parameter')
