@@ -134,6 +134,10 @@ func test_decoration_on_a_cell_won_by_another_piece_is_dropped() -> void:
 		return o.get("object_type") == "container")).is_false()
 	_ed.place_prefab("blocker_6x3", Vector2i(8, 2), 0, false, false)
 	_ed.place_prefab("wald_9x9", Vector2i(9, 2), 0, false, false)
+	assert_bool(_ed.placed_objects.any(func(o: Dictionary) -> bool:
+		return o.get("object_type") == "container")).is_false()
+	_ed.undo()
+	_ed.place_prefab("wald_9x9", Vector2i(11, 2), 0, false, false)
 	var containers: Array = _ed.placed_objects.filter(func(o: Dictionary) -> bool:
 		return o.get("object_type") == "container")
 	assert_int(containers.size()).is_equal(1)
@@ -151,6 +155,30 @@ func test_decoration_on_a_cell_won_by_another_piece_is_dropped() -> void:
 		return o.get("object_type") in ["mine", "warning_sign"])
 	assert_array(got_mines.map(func(o: Dictionary) -> String: return _object_sig(o))).is_equal(
 		kept.map(func(o: Dictionary) -> String: return _object_sig(o)))
+
+
+func _container_count() -> int:
+	var n := 0
+	for o: Dictionary in _ed.placed_objects:
+		if o.get("object_type") == "container":
+			n += 1
+	return n
+
+
+func test_a_two_cell_blocker_under_a_forest_returns_on_delete_and_leaves_on_undo() -> void:
+	_ed.place_prefab("blocker_6x3", Vector2i(8, 2), 0, false, false)
+	assert_int(_container_count()).override_failure_message("fixture: the blocker derived no container").is_equal(1)
+	_ed.place_prefab("wald_9x9", Vector2i(9, 2), 0, false, false)
+	assert_int(_container_count()).override_failure_message(
+		"the blocker's two-cell container stayed under the forest's winning cell").is_equal(0)
+	_ed.editor_mode = _ed.EditorMode.MOVE_PIECES
+	_ed._selected_piece_id = int(_ed.placed_pieces[1]["id"])
+	_ed._delete_selected_piece()
+	assert_int(_container_count()).override_failure_message(
+		"deleting the forest did not bring the blocker's container back").is_equal(1)
+	_ed.undo()
+	assert_int(_container_count()).override_failure_message(
+		"Undo brought the forest back and the blocker's container stayed under it").is_equal(0)
 
 
 func test_undo_brings_the_earlier_pieces_decoration_and_walls_back() -> void:
