@@ -11675,7 +11675,10 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
 	var route: Array = solo_controller.last_move_paths   # its own: another unit may move in the beat below
-	var taken_back := func() -> bool: return route.any(func(leg: Dictionary) -> bool: return (leg["path"] as Array).is_empty())
+	var session := CoreActivation.session_of(CoreActivation.acting(unit))
+	if not route.is_empty():
+		session["auto_move"] = route   # from here on it has moved, though it is shown at its start; `reset_to_start` takes it out
+	var taken_back := func() -> bool: return not is_same(session.get("auto_move"), route)
 	_solo_present_move_start(route)
 	_solo_focus_on_unit(unit)
 	_print_rule_notes(report)
@@ -16577,11 +16580,17 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.group_has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and (CoreActivation.session_of(gu).has("auto_move")
+			or CoreActivation.group_has_moved(self, gu, CoreActivation.back_rows(gu))):   # step 33: a switch after a model moved resets, after a yes
+		# What the question is about. An Auto order goes on under it, to its shot, its End or a Dash: then no answer counts and the card closes.
+		var about := func() -> Array:
+			var s := CoreActivation.session_of(gu)
+			return [_core_mode_switch_unit(mode), s.get("auto_move"), s.get("dice"), CoreActivation.attack_pending(self)]   # dice is null once the activation is closed
+		var asked: Array = about.call()
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
-			"Reset and switch", "Keep")
-		if not ok:
+			"Reset and switch", "Keep", false, false, func() -> bool: return about.call() != asked)
+		if not ok or about.call() != asked:
 			_update_movement_cap_display()
 			return
 		CoreActivation.reset_to_start(self, gu, "%s is back at its start - movement mode is now %s." % [gu.get_name(),

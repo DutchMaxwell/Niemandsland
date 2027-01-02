@@ -2899,7 +2899,8 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 ## A drag spends the movement of this activation, including when a joined Hero was picked up.
 static func auto_move_spent(main: Node, unit: GameUnit) -> bool:
 	var host := CoreActivation.acting(unit)
-	return main != null and CoreActivation.session_open(host.unit_id) and CoreActivation.group_has_moved(main, host)
+	return main != null and CoreActivation.session_open(host.unit_id) \
+		and (CoreActivation.session_of(host).has("auto_move") or CoreActivation.group_has_moved(main, host))
 
 
 ## A1 (NML-202, automodus PR 2) — the player's feeder into execute_intent(): one enemy click decides a
