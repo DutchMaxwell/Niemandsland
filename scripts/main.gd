@@ -3726,9 +3726,7 @@ func _on_left_as_guest() -> void:
 	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
 	if not only_to_look_at().is_empty():
-		_close_cast_setup_questions()
-		if CoreActivation.abandon_cast(self):
-			_close_cast_questions()
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_stop_play()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
@@ -3773,9 +3771,7 @@ func _host_goes_away() -> void:
 		return
 	_host_lost_after = _states_arrived
 	if not only_to_look_at().is_empty():
-		_close_cast_setup_questions()
-		if CoreActivation.abandon_cast(self):
-			_close_cast_questions()
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_let_go()
 
 
@@ -9547,8 +9543,6 @@ const OWNER_ANSWER_HISTORY := 16
 var _solo_owner_answers: Dictionary = {}   # request id -> faces
 var _solo_owner_open: Dictionary = {}      # request id -> its asker's peer number, while its card/roll is still running
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
-var _cast_question_keys: Dictionary = {}   # keys of the open cast's own card (boost, interference)
-var _cast_setup_keys: Dictionary = {}      # keys of the spell picker and the "Who casts?" card before the cast begins
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
 var _solo_owner_withdrawn: Dictionary = {} # request key -> true: its asker needs no answer any more, for good
@@ -9918,13 +9912,14 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 		return ""
 	var dlg := InterferenceDialog.new()
 	add_child(dlg)
-	var owner_key := _bind_cast_question(func() -> void:
+	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(dlg):
 			dlg.cancel())
 	var spent: int = await dlg.ask(str(ctx.get("caster", "")), str(ctx.get("spell", "")), str(ctx.get("targets", "")),
 		int(ctx.get("base", AiEv.core.spell_defaults()["cast_target"])), int(ctx.get("boost", 0)), options.size() - 1,
 		str(ctx.get("mode", "interfere")), str(ctx.get("effect_text", "")))
-	_release_cast_question(owner_key)
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
 	return str(clampi(spent, 0, options.size() - 1))
 
 
@@ -10026,34 +10021,13 @@ func _close_own_questions() -> void:
 			(_solo_owner_cancel[key] as Callable).call()
 
 
-func _bind_cast_question(cancel_fn: Callable, setup := false) -> String:
-	var key := _bind_owner_cancel(cancel_fn)
-	(_cast_setup_keys if setup else _cast_question_keys)[key] = true
-	return key
-
-
-func _release_cast_question(owner_key: String, setup := false) -> void:
-	(_cast_setup_keys if setup else _cast_question_keys).erase(owner_key)
-	if not owner_key.is_empty():
-		_solo_owner_cancel.erase(owner_key)
-
-
-## The card of the broken cast leaves: the boost dialog or the cast's interference question, nothing else.
-func _close_cast_questions() -> void:
-	for key: String in _cast_question_keys.keys():
-		_cast_question_keys.erase(key)
-		var cancel_fn: Variant = _solo_owner_cancel.get(key)
-		if cancel_fn is Callable and (cancel_fn as Callable).is_valid():
-			(cancel_fn as Callable).call()
-
-
-## The spell picker and the "Who casts?" card before the cast begins close at the host break as on main.
-func _close_cast_setup_questions() -> void:
-	for key: String in _cast_setup_keys.keys():
-		_cast_setup_keys.erase(key)
-		var cancel_fn: Variant = _solo_owner_cancel.get(key)
-		if cancel_fn is Callable and (cancel_fn as Callable).is_valid():
-			(cancel_fn as Callable).call()
+## The card of the broken cast leaves (its boost or interference dialog); the spell list and "Who casts?" before it too.
+func _close_cast_cards(cast_open: bool) -> void:
+	for n in get_children():
+		if n is InterferenceDialog:
+			if cast_open: n.cancel()
+		elif n is SpellPickerDialog: n.dismiss()
+		elif n is PromptCard and (n as PromptCard).title == "Who casts?": n.resolve(null)
 
 
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
@@ -11845,12 +11819,12 @@ func _solo_pick_caster(casters: Array[GameUnit]) -> GameUnit:
 		b.pressed.connect(card.resolve.bind(c))
 		card.rows.add_child(b)
 	add_child(card)
-	var cancel := func() -> void:
+	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
-			card.resolve(null)
-	var owner_key := _bind_cast_question(cancel, true)
+			card.resolve(null))
 	var chosen: Variant = await card.answer(null)
-	_release_cast_question(owner_key, true)
+	if not owner_key.is_empty():
+		_solo_owner_cancel.erase(owner_key)
 	return chosen as GameUnit
 
 
@@ -11935,9 +11909,9 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
 	if spell_lesson:
 		_solo_hide_toast()
-	var owner_key := _bind_cast_question(picker.dismiss, true)   # a load, a rejoin and Clear Table close it like a question card
+	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
 	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
-	_release_cast_question(owner_key, true)
+	_solo_owner_cancel.erase(owner_key)
 	if entry.is_empty() or not only_to_look_at().is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
@@ -12061,10 +12035,10 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if pool > 0:
 		var dlg := InterferenceDialog.new()
 		add_child(dlg)
-		var owner_key := _bind_cast_question(dlg.cancel)   # a replaced table and a new round close it like a question card
+		var owner_key := _bind_owner_cancel(dlg.cancel)   # a replaced table and a new round close it like a question card
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
-		_release_cast_question(owner_key)
+		_solo_owner_cancel.erase(owner_key)
 		if _cast_ended_now(unit, cast_obj, spell_name):
 			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))

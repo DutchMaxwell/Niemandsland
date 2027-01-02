@@ -2368,10 +2368,8 @@ static func sweep_cast_show(main) -> void:
 ## True when `cast` is over: the host is gone (`ended`), or its session is no longer `cast.began`. Says the one line (when
 ## `spell_name` names a closed session's wait) and emits `human_cast_resolved` once. Every wait of the cast asks it.
 static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "") -> bool:
-	if unit == null:
-		return true
-	if cast.is_empty():
-		return false
+	if unit == null: return true
+	if cast.is_empty(): return false
 	var closed := not is_same(cast.get("began"), _sessions.get(unit.unit_id))
 	if not bool(cast.get("ended", false)) and not closed:
 		return false
@@ -2391,8 +2389,7 @@ static func cast_ended(main, unit: GameUnit, cast: Dictionary, spell_name := "")
 ## True when the human cast of `cx` has ended (the host is gone, or an earlier wait closed it): nothing more of it is asked,
 ## thrown or landed. Asked before every throw and after every reply of the cast.
 static func _human_cast_ended(main, unit: GameUnit, cx: Dictionary) -> bool:
-	if cx.is_empty() or not bool(cx.get("human", false)):
-		return false
+	if cx.is_empty() or not bool(cx.get("human", false)): return false
 	var cast: Variant = cx.get("human_cast")
 	if not (cast is Dictionary) or (cast as Dictionary).is_empty():
 		return false
@@ -2416,14 +2413,12 @@ static func abandon_cast(main) -> bool:
 			break
 	if caster == null and _cast_show.is_empty():
 		return false
-	if not cast.is_empty() and bool(cast.get("ended", false)):
-		return false   # this cast has ended (its line is said): a second break changes nothing
+	if not cast.is_empty() and bool(cast.get("ended", false)): return false   # this cast has ended (its line is said): a second break changes nothing
 	_tables += 1
 	main._table_generation += 1
 	end_cast_token()
 	sweep_cast_show(main)
-	if caster == null:
-		return true
+	if caster == null: return true
 	if not cast.is_empty():
 		cast["ended"] = true
 		cast["said"] = true
