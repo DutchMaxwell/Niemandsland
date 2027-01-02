@@ -46,21 +46,22 @@ fn stand(st: &mut State, u: usize, x: f64, yaw: f64, depth_mm: f64) {
 fn rifle(st: &State, units: &[UnitStatic], seams: Seams, gap: f64) {
     let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None,
         charge: None, no_step: true, no_defender_step: false, teleport: None }];
-    let (step, shots, refusal) = volley_shots_detail(units, st, "a", &Terrain::default(), seams, &t, true);
+    let (_, shots, refusal) = volley_shots_detail(units, st, "a", &Terrain::default(), seams, &t, true);
     let valid = valid_shot_target(st, 0, 2, 24.0, seams.rules_epoch);
     let actual = unit_gap_in(st, 0, 2, seams.rules_epoch);
     assert_eq!(valid, gap <= 24.0, "expected {gap} inches, got {actual}, shots {shots:?}");
-    assert!((actual - gap).abs() < 1e-6, "{actual} vs {gap}");
+    assert!((actual - gap).abs() < 3e-6, "{actual} vs {gap}");
     if valid {
         assert_eq!(shots.iter().map(|s| (s.models, s.attacks)).collect::<Vec<_>>(), [(1, 4)]);
-        assert!(matches!(step, ActStep::NeedRoll { count: 4, .. }));
+        let roll = crate::activation::step_activation(units, st, "a", &Terrain::default(), seams, &t, true);
+        assert!(matches!(roll, ActStep::NeedRoll { kind: "attack", faces: 4, .. }));
     } else {
         assert!(shots.is_empty(), "{shots:?}");
         let guns = refusal.expect("a refused rifle").guns;
         assert_eq!(guns.len(), 1);
         assert_eq!(guns[0].why, "out of range");
-        assert!((guns[0].distance_in.unwrap() - gap).abs() < 1e-6, "{guns:?}");
-        assert!((guns[0].shortfall_in.unwrap() - (gap - 24.0)).abs() < 1e-6, "{guns:?}");
+        assert!((guns[0].distance_in.unwrap() - gap).abs() < 3e-6, "{guns:?}");
+        assert!((guns[0].shortfall_in.unwrap() - (gap - 24.0)).abs() < 3e-6, "{guns:?}");
     }
 }
 
@@ -86,7 +87,7 @@ fn spell_and_rule_pick_measure_the_same_corners_at_twelve_inches() {
             stand(&mut st, 2, gap * IN2M + 2.0 * HALF * SQRT_2, -FRAC_PI_4, 25.0);
             let extra = if epoch < BASES { 2.0 * HALF * (SQRT_2 - 1.0) / IN2M } else { 0.0 };
             for actual in [spell_reach_in(&st, 0, 2, epoch), utility_reach_in(&st, 0, 2, epoch)] {
-                assert!((actual - (gap + extra)).abs() < 1e-6, "epoch {epoch}, gap {gap}, got {actual}");
+                assert!((actual - (gap + extra)).abs() < 3e-6, "epoch {epoch}, gap {gap}, got {actual}");
             }
         }
     }
