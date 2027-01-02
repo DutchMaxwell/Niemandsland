@@ -514,3 +514,49 @@ fn preview_and_real_shot_agree_on_small_hero_behind_a_blocker() {
         check_preview(&st, &units, seams, true, 0.);
     }
 }
+
+fn check_rifle_split(st: &State, units: &[UnitStatic], seams: Seams, other: usize, yes: bool) {
+    for split in [None, Some(vec![split_shot("a", "rifle", "b"), split_shot("a", "pistol", st.key(other))])] {
+        let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: split.clone(),
+            charge: None, no_step: true, no_defender_step: false, teleport: None }];
+        let (_, shots, _) = volley_shots_detail(units, st, "a", &Terrain::default(), seams, &t, true);
+        let rifle = shots.iter().any(|s| s.attacks == 4);
+        assert_eq!(rifle, yes, "actual rifle, split={}, {shots:?}", split.is_some());
+        if split.is_some() {
+            assert!(shots.iter().any(|s| s.attacks == 1), "second target {shots:?}");
+        }
+    }
+    assert_eq!(shot_preview(units, st, 0, 2, &Terrain::default(), true, seams).0, yes, "preview");
+}
+
+#[test]
+fn split_rifle_reaches_the_turned_corner() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0., FRAC_PI_2, 25.);
+    stand(&mut st, 2, 13.1 * IN2M, FRAC_PI_4, 25.);
+    stand(&mut st, 3, 5. * IN2M, 0., 25.);
+    st.positions[3][0][2] = 3. * IN2M;
+    units[0].shoot[0].range = 12;
+    units[0].shoot.push(ShootProfile { name: "pistol".into(), attacks: 1, count: 1, range: 6, ..Default::default() });
+    assert!((unit_gap_in(&st, 0, 2, BASES) - 11.91).abs() < 0.01);
+    check_rifle_split(&st, &units, seams, 3, true);
+}
+
+#[test]
+fn ordinary_and_split_preview_redirect_to_the_last_hero() {
+    let (mut st, mut units, seams) = table(BASES);
+    stand(&mut st, 0, 0., FRAC_PI_2, 25.);
+    stand(&mut st, 3, 21. * IN2M + 0.025, 0., 25.);
+    join(&mut st, 2, 3);
+    let def = &mut units[3].ctx;
+    def.ranged_shrouding = true;
+    def.ranged_shroud_name = "Ranged Shrouding";
+    def.ranged_shroud_penalty_in = 4.;
+    def.ranged_shroud_floor_in = 6.;
+    units[0].shoot.push(ShootProfile { name: "pistol".into(), attacks: 1, count: 1, range: 6, ..Default::default() });
+    st.player[1] = st.player[2];
+    stand(&mut st, 1, 5. * IN2M, 0., 25.);
+    st.positions[1][0][2] = 3. * IN2M;
+    check_rifle_split(&st, &units, seams, 1, false);
+    check_preview(&st, &units, seams, false, 1.);
+}

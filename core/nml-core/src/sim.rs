@@ -10099,6 +10099,9 @@ fn refusal_gun(state: &State, mi: usize, target: &str, pi: usize, p: &ShootProfi
 pub fn shot_preview(
     statics: &[UnitStatic], st: &State, si: usize, ti: usize, terrain: &Terrain, held: bool, seams: Seams,
 ) -> (bool, f64, f64) {
+    let ti = if rule_on(seams.rules_epoch, EPOCH_83_LONE_HERO_TARGET) {
+        lone_hero_of(st, ti, seams).unwrap_or_else(|| combat_unit(st, ti, seams))
+    } else { combat_unit(st, ti, seams) };
     let zones = board_zones(terrain, seams.shelf_sight, seams.rules_epoch);
     let d = chain_gap_in(st, ti, seams, |t| range_gap_in(st, &st.positions[si], si, t));
     let g = SplitGroup { ti, key: st.key(ti).to_string(), d, mod_d: d, weapons: None };
@@ -15965,7 +15968,7 @@ pub(crate) fn split_plan(
         // from every pair distance. The group exists because the TABLE's own
         // test fired, so every gate below runs on that EDGE gap.
         let radius = |u: usize| state.radii[u].first().copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge {
+        let d = chain_gap_in(state, ti, seams, |t| if aircraft_edge || base_ranges(state, si, t, seams.rules_epoch) {
             range_gap_in(state, &state.positions[si], si, t)
         } else {
             (geom::dist_in(&state.positions[si], &state.positions[t]) - (radius(si) + radius(t)) / IN2M).max(0.0)
