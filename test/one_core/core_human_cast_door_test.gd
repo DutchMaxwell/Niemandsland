@@ -2473,6 +2473,7 @@ func test_a_strike_back_card_stays_when_the_broken_casts_boost_card_goes(timeout
 	assert_bool(strike_done[0]).override_failure_message("fixture: the kept Strike back? card did not answer: " + where).is_true()
 	assert_str(answer[0]).override_failure_message("the kept Strike back? card answered wrongly: " + where).is_equal("hold")
 
+
 ## The partner's request_roll index of a co-op boost choice in `net.sent`, -1 when none is out yet.
 func _boost_request(net: FakeNet) -> int:
 	for f in net.sent:
@@ -2698,6 +2699,51 @@ func test_a_sync_of_the_same_table_while_a_save_reply_is_out_says_one_line(timeo
 	)
 
 
+## A guest's held Cast card carries the spell's seal; when the host link breaks the seal leaves the copy too.
+func test_a_guests_cast_losing_the_host_leaves_no_spell_seal_on_the_copy(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	_main.spell_seal.force_for_tests = true
+	_main.spell_seal.enabled = true
+	var rings: Array = []
+	_main.spell_seal.child_entered_tree.connect(func(ring: Node) -> void: rings.append(ring))
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		.is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	assert_array(rings).override_failure_message("fixture: the cast shows no seal").has_size(1)
+	ReplacedTableFacade.host_pauses(_main)
+	await _until(func() -> bool: return done[0], 8.0)
+	await _until(func() -> bool: return _main.spell_seal.get_child_count() == 0, 3.0)
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	var where := "seal children %d, done %s, log %s" % [
+		_main.spell_seal.get_child_count(), str(done[0]), _log_since(since)]
+	(
+		assert_int(_main.spell_seal.get_child_count())
+		.override_failure_message("the cast's seal stayed on the copy: " + where)
+		.is_equal(0)
+	)
+
+
 ## The "Who casts?" card open when the host link breaks closes at the break; no spell list and no targeting open after.
 func test_who_casts_open_at_the_host_break_closes_and_begins_no_cast(timeout := 120000) -> void:
 	SoloHarness.instant(_main, false)
@@ -2883,6 +2929,89 @@ func _picker() -> SpellPickerDialog:
 	return null
 
 
+## A guest's movement spell (Deep Hypnosis) with its rings up and the host gone: the rings go, the wait ends, one line,
+## one resolved, without Esc. RED: pick_push_spot's wait is on a static note and answers no owner cancellation.
+func test_a_guests_movement_spell_rings_go_when_the_host_is_gone(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	net.table_number.take_over(["guest room", 0])
+	net.peer_to_slot = {7: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	var seer := _unit(SEER.merged({"faction_folder": "soul_snatcher_cults"}, true))
+	var foe := _unit(FOE.merged({"quality": 6}, true))
+	var spell: Dictionary = SpellsRegistry.spells_for_unit(seer).filter(
+		func(s: Dictionary) -> bool: return s["name"] == "Deep Hypnosis")[0]
+	_started(seer)
+	seer.casts_current = int(spell["threshold"])
+	_lay_throws([[6]])
+	var resolved := [0]
+	_main.human_cast_resolved.connect(func(_u: GameUnit) -> void: resolved[0] += 1)
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, spell, [foe])
+		done[0] = true
+	run.call()
+	var answered := {}
+	var waited := 0.0
+	while CoreActivation.push_pick.is_empty() and waited < 20.0:
+		for f in net.sent:
+			if not (f is Dictionary) or str(f.get("t", "")) != "request_roll":
+				continue
+			var p: Dictionary = f.get("p", {})
+			var req := int(p.get("req", 0))
+			if answered.has(req):
+				continue
+			var ask: Dictionary = p.get("ask", {})
+			if ask.has("choice"):
+				var cid := str((ask["choice"] as Dictionary)["id"])
+				if cid.begins_with("interference:"):
+					answered[req] = true
+					SoloHarness.owner_roll_result(_main, req, ["0"])
+			else:
+				answered[req] = true
+				SoloHarness.owner_roll_result(_main, req, range(int(p.get("count", 1))).map(func(_i: int) -> int: return 1))
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	(
+		assert_bool(not CoreActivation.push_pick.is_empty())
+		. override_failure_message("fixture: no rings up: %s" % _log_since(since))
+		.is_true()
+	)
+	var rings: Array = (CoreActivation.push_pick.get("rings", []) as Array).duplicate()
+	ReplacedTableFacade.host_pauses(_main)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var live := func() -> int:
+		return rings.filter(func(r: Variant) -> bool: return is_instance_valid(r) and not (r as Node).is_queued_for_deletion()).size()
+	var where := "rings %d, pick %s, done %s, resolved %d, log %s" % [live.call(), str(CoreActivation.push_pick.is_empty()),
+		str(done[0]), resolved[0], _log_since(since)]
+	(
+		assert_bool(CoreActivation.push_pick.is_empty())
+		. override_failure_message("the push pick stayed open at the host's break: " + where)
+		.is_true()
+	)
+	assert_bool(done[0]).override_failure_message("the cast did not end: " + where).is_true()
+	(
+		assert_int(live.call())
+		. override_failure_message("rings stayed on the copy: " + where)
+		.is_equal(0)
+	)
+	var log := _log_since(since)
+	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
+	assert_str(log).override_failure_message("the cut was reported as a replaced table: " + where).not_contains("table was replaced")
+	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+	if not CoreActivation.push_pick.is_empty():
+		CoreActivation.skip_push_pick()   # red: the wait survived the break, let it go for the teardown
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+
 ## A guest casts from Dangerous ground; the host pauses while the terrain die rolls and the same table syncs before the
 ## tray answers: exactly one end line (host is gone) and one human_cast_resolved. RED: the reset clears _cut_said and
 ## _say_cut reports a replaced table after the host-gone line.
@@ -2918,6 +3047,53 @@ func test_a_sync_of_the_same_table_while_the_terrain_die_rolls_says_one_line(tim
 	assert_int(log.count("host is gone")).override_failure_message("not one host-gone line: " + where).is_equal(1)
 	assert_str(log).override_failure_message("the cut was reported as a replaced table: " + where).not_contains("table was replaced")
 	assert_int(resolved[0]).override_failure_message("human_cast_resolved not emitted once: " + where).is_equal(1)
+
+
+func _session_marker(unit: GameUnit) -> WeakRef:
+	var mark := RefCounted.new()
+	CoreActivation._sessions[unit.unit_id]["marker"] = mark
+	return weakref(mark)
+
+
+## An interrupted cast's old session is gone after a reset: a weak reference to an object only the old session owns must
+## be free. RED: reset erases the session from the index but cast.began and session.casting keep the pair alive.
+func test_an_interrupted_cast_leaves_no_old_session_behind(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 60.0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	var done := [false]
+	var run := func() -> void:
+		await _cast_in_background(seer, foe, done)
+	run.call()
+	(
+		assert_bool(await _until_toast("Seer casts Psychic Blast at Foe"))
+		. override_failure_message("the cast never showed its announcement")
+		. is_true()
+	)
+	await _until(func() -> bool: return ShowFacade.stage_holding(_main))
+	(
+		assert_bool(
+			not (CoreActivation._sessions.get(seer.unit_id, {}).get("casting", {}) as Dictionary).is_empty()
+		)
+		. override_failure_message("fixture: the cast record is not up")
+		. is_true()
+	)
+	var marker: WeakRef = _session_marker(seer)
+	_load_replacement_table([seer, foe])
+	await _until(func() -> bool: return done[0], 8.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GraphicsSettings.combat_stage_hold_s = 2.5
+	_main.combat_stage.force_for_tests = false
+	assert_bool(done[0]).override_failure_message("the interrupted cast did not end").is_true()
+	(
+		assert_object(marker.get_ref())
+		. override_failure_message("the old session still holds the board and its journal")
+		. is_null()
+	)
 
 
 ## A guest's Sort Table wish at the host while the host chooses a boost: refused with its one line, no script error.

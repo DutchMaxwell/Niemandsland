@@ -860,6 +860,17 @@ struct BlockTarget<'a> {
     size: (f64, f64),
 }
 
+// A joined unit shares a target, never the height of another member.
+fn member_size(models: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
+    models.fold((0.0_f64, height_in_for_base_mm(DEFAULT_BASE_MM) * IN2M),
+        |(r, h), (radius, height)| (r.max(radius), h.max(height)))
+}
+
+fn member_cyl(chain: &[SnapModel], m: &SnapModel, epoch: u32) -> Cyl {
+    let (r, h) = member_size(chain.iter().filter(|x| x.member == m.member).map(|x| (x.r, x.height_m(epoch))));
+    Cyl { c: [m.p[0], m.p[2]], r, y0: m.p[1], y1: m.p[1] + h }
+}
+
 /// Shared by the weapon profiles of this volley. No geometry survives a change of position.
 pub(crate) struct BlockReach<'a> {
     state: &'a State,
@@ -870,7 +881,7 @@ pub(crate) struct BlockReach<'a> {
 
 impl<'a> BlockReach<'a> {
     pub(crate) fn new(state: &'a State, member: usize, target: usize, epoch: u32, chain: bool) -> Self {
-        let size = |u| (unit_radius_m(state, u), unit_height_m(state, u, epoch));
+        let size = |u: usize| member_size(state.radii[u].iter().map(|&r| (r, model_height_at(state, u, r, epoch))));
         let targets = std::iter::once(target)
             .chain(state.attached[target].iter().copied().filter(|_| chain))
             .filter(|&t| state.alive[t] > 0)
@@ -918,18 +929,12 @@ pub fn range_pair_in(
     from: &[SnapModel], to: &[SnapModel], ask: &SightAsk, zones: &[Zone], blockers: &[Blocker],
 ) -> f64 {
     let epoch = ask.rules_epoch;
-    let cylinder = |chain: &[SnapModel], m: &SnapModel| {
-        let own = || chain.iter().filter(|x| x.member == m.member);
-        let r = own().map(|x| x.r).fold(0., f64::max);
-        let h = own().map(|x| x.height_m(epoch)).fold(height_in_for_base_mm(DEFAULT_BASE_MM) * IN2M, f64::max);
-        Cyl { c: [m.p[0], m.p[2]], r, y0: m.p[1], y1: m.p[1] + h }
-    };
     let mut best = f64::INFINITY;
     for a in from {
         for b in to {
             let gap = geom::footprint_gap_in(geom::to_f32(a.p), a.footprint(epoch), geom::to_f32(b.p), b.footprint(epoch));
             if gap < best && gap <= ask.reach_in && (ask.waive_los ||
-                has_los(&cylinder(from, a), &cylinder(to, b), ask.to_aircraft, zones, blockers)) {
+                has_los(&member_cyl(from, a, epoch), &member_cyl(to, b, epoch), ask.to_aircraft, zones, blockers)) {
                 best = gap;
             }
         }
@@ -1092,7 +1097,7 @@ pub fn sighted_in_snapshot(
     let first = if whole_unit { shooter.iter().map(|m| m.member).min().unwrap_or(0) } else { 0 };
     let sources = || shooter.iter().filter(|m| m.member == first);
     let own: Vec<[f64; 3]> = sources().map(|m| m.p).collect();
-    let feet = block.then(|| sources().map(|m| m.footprint(epoch)).collect::<Vec<_>>());
+    let feet = block.then(|| sources().map(|m| (m, m.footprint(epoch))).collect::<Vec<_>>());
     let targets: Vec<[f64; 3]> = target.iter().map(|m| m.p).collect();
     let (from_r, to_r) = (holder_radius_m(shooter, epoch), holder_radius_m(target, epoch));
     let (from_h, to_h) = (chain_height_m(shooter, epoch), chain_height_m(target, epoch));
@@ -1101,8 +1106,10 @@ pub fn sighted_in_snapshot(
     sighted_indices(&own, &targets, range_m, true, ask.first_hit, |i, j| {
         let (sp, tp) = (own[i], targets[j]);
         if let Some(feet) = &feet {
-            let gap = geom::footprint_gap_in(geom::to_f32(sp), feet[i], geom::to_f32(tp), target[j].footprint(epoch));
-            if gap > ask.reach_in { return false; }
+            let gap = geom::footprint_gap_in(geom::to_f32(sp), feet[i].1, geom::to_f32(tp), target[j].footprint(epoch));
+            return gap <= ask.reach_in && (ask.waive_los || has_los_skipping(
+                &member_cyl(shooter, feet[i].0, epoch), &member_cyl(target, &target[j], epoch),
+                ask.to_aircraft, zones, blockers, &skip));
         }
         ask.waive_los
             || has_los_skipping(

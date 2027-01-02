@@ -82,8 +82,7 @@ func _answer(shot: Callable, answer: String) -> void:
 				var said := " ".join(card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
 				_asked.append("tokens on Far" if "attacks Far." in said else "tokens on Near")
 				card.resolve(1)
-		if SoloHarness.model_pick_open(_t.main):
-			SoloHarness.click_model_pick(_t.main, _far, 0)
+		SoloHarness.wound_pick(_t.main)
 		await get_tree().process_frame
 	assert_bool(done[0]).override_failure_message(_log()).is_true()
 

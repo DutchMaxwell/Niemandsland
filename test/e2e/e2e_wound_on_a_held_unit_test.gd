@@ -108,10 +108,7 @@ func test_the_computers_volley_lands_on_a_unit_the_player_moves(how: String, tes
 	if how == "dropped":
 		await _let_go()
 	while done.is_empty() and Time.get_ticks_msec() < deadline:
-		if SoloHarness.model_pick_open(_t.main):   # the player's own choice of who falls
-			for i in FIGURES:
-				if (line.models[i] as ModelInstance).is_alive and SoloHarness.click_model_pick(_t.main, line, i):
-					break
+		SoloHarness.wound_pick(_t.main)   # the player's own choice of who falls
 		await get_tree().process_frame
 	await _let_go()
 	_assert_landed(line, how)
