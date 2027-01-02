@@ -305,6 +305,8 @@ class MoveTakebackAction extends UndoableAction:
 	var _log: Node = null
 	var _moved_unit: GameUnit = null
 	var _previous_marks: Dictionary[GameUnit, Dictionary] = {}
+	var _deployment_unit: GameUnit
+	var _vanguard_from: Variant
 
 	func _init(models: Array[Node3D], from_pos: Array[Vector3], from_rot: Array[float],
 			owner_slot: int, p_unit_key: String, unit_name: String, drop_id: int,
@@ -322,6 +324,8 @@ class MoveTakebackAction extends UndoableAction:
 		_log = battle_log
 		_moved_unit = moved_unit
 		if moved_unit != null:
+			_deployment_unit = CoreActivation.acting(moved_unit)
+			_vanguard_from = _deployment_unit.unit_properties.get(VanguardPlacement.FROM)
 			_remember_marks(moved_unit)
 			for model in models:
 				if model is RegimentTray:
@@ -365,6 +369,14 @@ class MoveTakebackAction extends UndoableAction:
 			if _net != null and _net.is_multiplayer_active() and obj.has_meta("network_id"):
 				_net.broadcast_move(obj.get_meta("network_id"), obj.global_position)
 				_net.broadcast_rotation(obj.get_meta("network_id"), obj.rotation.y)
+		if _deployment_unit != null and _deployment_unit.unit_properties.get(VanguardPlacement.FROM) != _vanguard_from:
+			if _vanguard_from == null:
+				_deployment_unit.unit_properties.erase(VanguardPlacement.FROM)
+			else:
+				_deployment_unit.unit_properties[VanguardPlacement.FROM] = _vanguard_from
+			if _net != null and _net.has_method("broadcast_unit_property"):
+				# The host measures from the positions sent by every action in this drop, including a joined Hero's.
+				_net.call_deferred("broadcast_unit_property", _deployment_unit, VanguardPlacement.FROM, _vanguard_from)
 		if _trails != null:
 			_trails.undo_drop(_owner_slot, unit_key, _drop_id)
 		if _moved_unit != null:

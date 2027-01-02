@@ -1949,8 +1949,8 @@ func sync_unit_visible(unit_id: String, is_visible: bool, in_reserve: bool, wait
 		remote_unit_visibility_updated.emit(game_unit, is_visible or before_the_sort(), keep)
 
 
-## Host: the player of `peer` says this unit has been deployed where it stands.
-signal guest_deployed_unit(game_unit: GameUnit, peer: int)
+## Host: a guest deployed the unit or took a deployment back.
+signal guest_deployed_unit(game_unit: GameUnit, peer: int, reported: Variant)
 
 
 ## RPC: apply a HIDDEN per-unit state delta (see broadcast_unit_property). `value == null` erases
@@ -1969,10 +1969,10 @@ func sync_unit_property(unit_id: String, key: String, value: Variant, told_in :=
 		push_warning("[Network] the landing told for %s is not taken: not its player, not its members or no spots" % unit_id)
 		return   # before `takes_mark`: a refused one must not close the round for the right one
 	if game_unit and game_unit.takes_mark(key, told_in):
-		# Where a unit was deployed comes from the host alone. A guest's message only says that it was: its spots are not read.
+		# Only the host can recognise a deployment it issued earlier. New spots come from its own table.
 		if key == VanguardPlacement.FROM and _get_sender() > HOST_PEER_ID:
 			if is_host:
-				guest_deployed_unit.emit(game_unit, _get_sender())
+				guest_deployed_unit.emit(game_unit, _get_sender(), value)
 			return
 		if value == null:
 			game_unit.unit_properties.erase(key)
@@ -2244,6 +2244,8 @@ func broadcast_unit_property(game_unit: GameUnit, key: String, value: Variant) -
 	if not is_syncable_unit_property(key):
 		push_warning("[Net] refusing to broadcast unlisted unit property '%s'" % key)
 		return
+	if is_host and key == VanguardPlacement.FROM and army_manager != null and army_manager.is_deployment_phase():
+		VanguardPlacement.remember_origin(game_unit, value)
 	_remote_call("sync_unit_property", [game_unit.unit_id, key, value, _told_in({game_unit.unit_id: [key]})], 0)
 
 

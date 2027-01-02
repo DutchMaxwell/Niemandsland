@@ -3725,6 +3725,8 @@ func _on_left_as_guest() -> void:
 		return
 	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
+	if not only_to_look_at().is_empty():
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_stop_play()
 	save_manager.activation_start = start
 	save_manager.activation_unit = unit
@@ -3768,6 +3770,8 @@ func _host_goes_away() -> void:
 	if network_manager.is_host:
 		return
 	_host_lost_after = _states_arrived
+	if not only_to_look_at().is_empty():
+		_close_cast_cards(CoreActivation.abandon_cast(self))
 	_let_go()
 
 
@@ -4769,6 +4773,14 @@ func is_coop_table() -> bool:
 ## Projected team side for `owner_slot`: 0 neutral, owner outside co-op, 1 human partners, 2 computer in co-op.
 func side_for_slot(owner_slot: int) -> int:
 	return TeamSides.side_for(owner_slot, is_coop_table(), solo_ai_slots.keys())
+
+
+## The units `slot` fights: every other side's. In co-op a partner is none of them and the computer's army is.
+func units_against(slot: int) -> Array:
+	var side := side_for_slot(slot)
+	return opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		var theirs := side_for_slot(int(u.unit_properties.get("player_id", 0)))
+		return theirs > 0 and theirs != side)
 
 
 func _is_host_online() -> bool:
@@ -6478,7 +6490,7 @@ func _solo_deploy_begin_side(ai_edge: Variant, loaded := false) -> void:   # loa
 	_solo_deploy_fsm.erase("aura_picks")   # also when a loaded guide brings it and the picks are made already
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, solo_controller.ai_slot)   # Custom Zones: the drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side_for_slot(solo_controller.ai_slot))   # Custom Zones: the drawn zone
 	if not drawn.is_empty():   # through the zone door a phase uses: the core places and judges under the drawn polygon
 		solo_controller.deploy_set_zone(drawn["rect"], drawn["shapes"])
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
@@ -10017,6 +10029,15 @@ func _close_own_questions() -> void:
 			(_solo_owner_cancel[key] as Callable).call()
 
 
+## The card of the broken cast leaves (its boost or interference dialog); the spell list and "Who casts?" before it too.
+func _close_cast_cards(cast_open: bool) -> void:
+	for n in get_children():
+		if n is InterferenceDialog:
+			if cast_open: n.cancel()
+		elif n is SpellPickerDialog: n.dismiss()
+		elif n is PromptCard and (n as PromptCard).title == "Who casts?": n.resolve(null)
+
+
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
 ## already-stored answer untouched.
 func _rpc_request_cancelled(req: int, rs: String, occurrence: String = "") -> void:
@@ -11861,7 +11882,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		_solo_caster_choice_running = false
 		if member == null or table != _table_generation or _solo_leaving or _solo_game_finished \
 				or unit.is_activated or (was_open and not CoreActivation.session_open(unit.unit_id)) \
-				or not RadialMenu.caster_members_of(unit).has(member):
+				or not RadialMenu.caster_members_of(unit).has(member) \
+				or not only_to_look_at().is_empty():
 			return
 	var spells: Array = SpellsRegistry.spells_for_unit(member)
 	if spells.is_empty():
@@ -11898,7 +11920,7 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
 	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
 	_solo_owner_cancel.erase(owner_key)
-	if entry.is_empty():
+	if entry.is_empty() or not only_to_look_at().is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
 	var cands: Array = []
@@ -11963,6 +11985,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	if not only_to_look_at().is_empty():
+		return
 	if _refuse_foreign_activation(unit):
 		return
 	if _refuse_not_started_activation():
@@ -11981,15 +12005,18 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		return
 	if CoreActivation.result_pending(self):
 		return
-	var cast_token := CoreActivation.set_cast_pending(unit, true)
-	var began := CoreActivation.session_of(unit)
+	var cast_obj: Dictionary = CoreActivation.set_cast_pending(unit, true)
 	await begin_activation(unit)   # D23: the cast is the committed action
+	if _cast_ended_now(unit, cast_obj):
+		return
 	# The table is read before the terrain test: from its dice on the board stands as measured.
 	var stands: bool = not TableWatch.stops_here(self, unit) and await CoreActivation.ground_test(self, unit)
+	if _cast_ended_now(unit, cast_obj):
+		return
 	if stands and member.get_alive_count() == 0:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s fell in Dangerous terrain before the cast: no spell, no token spent" % member.get_name())
 	if not stands or member.get_alive_count() == 0:
-		CoreActivation.set_cast_pending(unit, false, cast_token)
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
 	if targets.size() > 1:
@@ -12020,7 +12047,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), cast_target, 0, pool, "boost",
 			CoreActivation.spell_book_text(self, member, spell_name))
 		_solo_owner_cancel.erase(owner_key)
-		if _cast_called_off(unit, began, spell_name):
+		if _cast_ended_now(unit, cast_obj, spell_name):
 			return
 		cast["boost_sources"] = CoreActivation.draw_aura_tokens(helpers, int(cast["boost"]))
 		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
@@ -12049,7 +12076,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 				"boost": 0, "effect_text": CoreActivation.spell_book_text(self, member, spell_name)}
 			var ans: String = await _owner_choice(ask_unit if ask_unit != null else holder,
 				"boost:0:%s:%d" % [member.unit_id, p_slot], opts, spell_name, 0, ctx)
-			if _cast_called_off(unit, began, spell_name):
+			if _cast_ended_now(unit, cast_obj, spell_name):
 				return
 			var add := clampi(int(ans), 0, p_pool) if ans.is_valid_int() else 0
 			if add > 0:
@@ -12091,6 +12118,8 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 		var su := (src as Dictionary)["unit"] as GameUnit
 		if su != null and not payers.has(su):
 			payers.append(su)
+	if _cast_ended_now(unit, cast_obj, spell_name):
+		return
 	var paid_before := {}
 	for payer in payers:
 		paid_before[payer.unit_id] = payer.casts_current
@@ -12104,28 +12133,29 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			int(cast["boost"]), cast["boost_sources"], int(cast["interference"]), cast["interference_sources"], cast["lent"])
 	if not refusal.is_empty():
 		_log_rule_event(BattleLog.Category.COMBAT, "%s cannot cast %s: %s" % [unit.get_name(), spell_name, refusal])
-		CoreActivation.set_cast_pending(unit, false, cast_token)
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
 		human_cast_resolved.emit(unit)
 		return
-	var resolved: bool = await CoreActivation.human_cast(self, unit, cast)
+	var resolved: bool = await CoreActivation.human_cast(self, unit, cast, cast_obj)
+	if CoreActivation.cast_ended(self, unit, cast_obj):
+		CoreActivation.set_cast_pending(unit, false, cast_obj)
+		return
 	if not resolved:   # a refusal before any die leaves nothing spent, as the table's payment had not happened yet
 		for payer in payers:
 			payer.set_caster_points(int(paid_before[payer.unit_id]))
 			solo_controller._broadcast_casts(payer)
-	CoreActivation.set_cast_pending(unit, false, cast_token)
+	CoreActivation.set_cast_pending(unit, false, cast_obj)
 	human_cast_resolved.emit(unit)
 
 
-## While the boost of a spell was asked for, the activation `began` that casts it ended (a sorted or replaced table, a new round): the spell ends too.
-## Nothing is paid yet, so nothing is given back. An activation that the unit has begun since stays as it is.
-func _cast_called_off(unit: GameUnit, began: Dictionary, spell_name: String) -> bool:
-	if is_same(began, CoreActivation.session_of(unit)):
+## The cast `cast_obj` is over (the host is gone, its activation ended): its flag goes and true = this caller returns at once.
+## The one ask after every wait of a human cast (core_activation's `cast_ended` holds the once-only end and its resolved).
+## Nothing is paid yet when it is asked, so nothing is given back: one line and one `human_cast_resolved` per cast.
+func _cast_ended_now(unit: GameUnit, cast_obj: Dictionary, spell_name := "") -> bool:
+	if not CoreActivation.cast_ended(self, unit, cast_obj, spell_name):
 		return false
-	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s is not cast: its activation ended before the boost was answered. No spell token is spent" % [
-		unit.get_name(), spell_name])
-	human_cast_resolved.emit(unit)
+	CoreActivation.set_cast_pending(unit, false, cast_obj)
 	return true
-
 
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
@@ -12634,7 +12664,7 @@ func _solo_split_abort() -> void:
 ## (the group is walked in reverse tree order and Main is the scene root), so without it ObjectManager
 ## would open a selection/box-select on the very click main is waiting for.
 func solo_owns_mouse() -> bool:
-	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty()
+	return not _solo_target_mode.is_empty() or not _solo_model_pick.is_empty() or CasterGroupPick.open_on(self)
 
 
 ## Solo P8 targeting owns the MOUSE while active. This hook must receive MOUSE events, which
@@ -12645,6 +12675,11 @@ func solo_owns_mouse() -> bool:
 ## check needed (that heuristic, _solo_over_blocking_ui, is deleted).
 ## Keys (ESC) keep flowing through _unhandled_key_input; here only the mouse, and last of all an Esc nobody took.
 func _unhandled_input(event: InputEvent) -> void:
+	# A Caster Group caster pick owns the mouse and Esc until Set caster or Cancel.
+	if CasterGroupPick.open_on(self):
+		if CasterGroupPick.input(self, event):
+			get_viewport().set_input_as_handled()
+		return
 	# B5: an active Takedown model pick owns the mouse first — one click chooses the sniped model.
 	if not _solo_model_pick.is_empty():
 		if _solo_model_pick_input(event):
@@ -15358,7 +15393,7 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
-	if CasterGroupPick.picking != null: CasterGroupPick.recheck(self)
+	if CasterGroupPick.open_on(self): CasterGroupPick.recheck(self)
 	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
 			or _block_guide.unit.get_alive_count() == 0):
 		_clear_block_preview()
@@ -22531,13 +22566,12 @@ func sync_scout_phase_overlay() -> void:
 		return
 	var band_in := float(sb["band_in"])
 	var gap_in := float(sb["gap_in"])
-	var own_neg_z := (slot == 1) != bool(terrain_overlay.deployment_colors_flipped)
+	var own_neg_z := (side_for_slot(slot) == 1) != bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis)
-	var enemy_slot: int = 3 - slot
 	var trect := _table_rect()
 	var enemy_shapes: Array = []
 	if gap_in > 0.0:
-		for e in opr_army_manager.get_game_units_for_player(enemy_slot):
+		for e in units_against(slot):
 			var eu := e as GameUnit
 			if eu == null or eu.get_alive_count() <= 0 or _unit_is_off_table(eu, trect):
 				continue
@@ -22561,8 +22595,8 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
 	var axis := str(terrain_overlay.deployment_axis) if terrain_overlay != null else "z"
-	var first := (side_for_slot(slot) == 1) != flipped
-	var neg_z := first and axis == "z"
+	var side := side_for_slot(slot)
+	var first := (side == 1) != flipped
 	var scout := SoloController.unit_has_scout(gu)
 	var foes := {"bases": [], "facts": [], "units": []} if zone_only else deploy_foes(gu, SoloController.unit_has_scout)
 	var unit_bases: Array = []
@@ -22572,11 +22606,11 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 			unit_bases.append(base)
 	var others := [] if zone_only else deploy_others(gu)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, slot)   # {} unless Custom Zones with a drawn zone
+	var drawn := DeploymentCatalog.drawn_zone_of(terrain_overlay, side)   # {} unless Custom Zones with a drawn zone
 	var q := {"unit": unit_bases, "others": others.map(func(o: Array) -> Array: return o[0]),
 		"scout": scout, "enemies": foes["bases"], "enemy_facts": foes["facts"], "epoch": AiActRecorder.rules_epoch,
 		"area": "style" if kind == 3 or not drawn.is_empty() else ("custom" if kind == 2 else ("edge_x" if axis == "x" else "edge")),
-		"board_d_in": _deploy_board_in().y, "neg_z": neg_z, "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
+		"board_d_in": _deploy_board_in().y, "neg_z": first and axis == "z", "board_w_in": _deploy_board_in().x, "neg_x": first and axis == "x",
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if first else 2), []) if kind == 3 \
 			else drawn.get("shapes", [])}
 	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
@@ -22610,7 +22644,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable(), zone_only 
 ## in reserve, off the table]: the core skips a base with any of them), "units" (the unit of each base)}.
 func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 	var out := {"bases": [], "facts": [], "units": []}
-	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
+	for eu: GameUnit in units_against(int(gu.unit_properties.get("player_id", 1))):
 		var row := [spared.call(eu), SoloController.off_field(eu), _unit_is_off_table(eu, _table_rect())]
 		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
 			out["bases"].append(base)
@@ -22746,7 +22780,12 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
-	answer_stands()
+	# Starting fixes the facing of loose figures too. Terrain can still turn back.
+	var deployed := {}
+	if phase == OPRArmyManager.GamePhase.PLAYING:
+		for figure in get_tree().get_nodes_in_group("opr_unit"):
+			deployed[figure] = true
+	answer_stands(deployed)
 	if phase == OPRArmyManager.GamePhase.PLAYING and map_layout_editor != null and map_layout_editor.visible:
 		map_layout_editor._on_close_pressed()
 	if phase != OPRArmyManager.GamePhase.PLAYING:
@@ -23226,8 +23265,8 @@ func _on_unit_moved() -> void:
 	_check_separation_for_selected_units(false)
 
 
-func _on_guest_deployed_unit(gu: GameUnit, peer: int) -> void:
-	_vanguard.deployed_by(gu, peer)
+func _on_guest_deployed_unit(gu: GameUnit, peer: int, reported: Variant) -> void:
+	_vanguard.deployed_by(gu, peer, reported)
 
 
 ## Only a real drop in play spends the stationary benefits. ObjectManager filters the

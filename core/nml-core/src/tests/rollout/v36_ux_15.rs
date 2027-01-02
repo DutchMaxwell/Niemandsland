@@ -41,13 +41,17 @@ fn unit(player: i64, shaken: bool, pos: &[[f64; 3]], r: f64) -> Value {
 /// The Shaken carrier at the centre plus `extra` units; statics come off the production path at
 /// `epoch`, so the band is whatever the shipped map says.
 fn line(epoch: u32, extra: &[(&str, Value)]) -> (State, Vec<UnitStatic>) {
+    line_from(HEADER, epoch, extra)
+}
+
+fn line_from(header: &str, epoch: u32, extra: &[(&str, Value)]) -> (State, Vec<UnitStatic>) {
     let mut units = serde_json::Map::new();
     units.insert("p1_0_a".into(), unit(1, true, &[[0.0, 0.0, 0.0]], 0.02));
     for (k, v) in extra {
         units.insert((*k).into(), v.clone());
     }
     let state = json!({"round": 1, "rounds_total": 4, "scoring": "end", "units": units});
-    let header = read_act_header(HEADER).expect("header");
+    let header = read_act_header(header).expect("header");
     let mut cache = ProfileCache::new(header.profiles);
     let mut roster = None;
     let st = io::state_from_json(&state.to_string(), &mut cache, &mut roster).expect("state");
@@ -56,9 +60,13 @@ fn line(epoch: u32, extra: &[(&str, Value)]) -> (State, Vec<UnitStatic>) {
 }
 
 fn empty_board() -> Terrain {
+    board_of_size([6.0, 4.0])
+}
+
+fn board_of_size(feet: [f64; 2]) -> Terrain {
     let plain: PlainTerrain = serde_json::from_value(json!({
         "cells": [], "sandbox": [], "walls": [],
-        "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0,
+        "cell_params": {"table_size_feet": feet, "grid_rotation_degrees": 0.0,
                         "grid_size_inches": 6.0, "inches_to_meters": crate::IN2M},
     }))
     .expect("plain terrain");
@@ -171,5 +179,63 @@ fn a_copy_lands_over_nine_inches_from_every_enemy_at_epoch_73() {
     }
     for m in &st.positions[i] {
         assert!(in_band((m[0], m[2]), 0.02, 9.0), "model at {m:?} is outside the 9\" band");
+    }
+}
+
+#[test]
+fn stalkers_with_clan_backup_return_without_the_fallen_handler_from_epoch_275() {
+    // Ratmen Clans 3.6.1 (GF): Stalkers with Clan Backup, joined by a Clan Handler.
+    let mut profile: Value = serde_json::from_str(HEADER).unwrap();
+    for key in ["p1_0_a", "p2_0_b"] {
+        profile["profiles"][key]["quality"] = json!(5);
+        profile["profiles"][key]["defense"] = json!(5);
+        profile["profiles"][key]["base_radius"] = json!(0.0125);
+    }
+    let squad = &mut profile["profiles"]["p1_0_a"];
+    squad["name"] = json!("Stalkers");
+    squad["special_rules"] = json!(["Furious", "Scurry", "Reinforcement"]);
+    squad["tough"] = json!(1);
+    squad["model_count"] = json!(10);
+    squad["wounds_max"] = json!(vec![1; 10]);
+    let handler = &mut profile["profiles"]["p2_0_b"];
+    handler["name"] = json!("Clan Handler");
+    handler["special_rules"] = json!(["Hero", "Tough(3)", "Scurry"]);
+    handler["tough"] = json!(3);
+    handler["wounds_max"] = json!([3]);
+    let board = empty_board();
+    for epoch in [274, 275] {
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        for (squad_up, hero_up) in [(true, true), (false, false), (true, false)] {
+            let mut a = unit(1, true, if squad_up { &[[0.0; 3]] } else { &[] }, 0.0125);
+            let mut b = unit(1, false, if hero_up { &[[0.05, 0.0, 0.0]] } else { &[] }, 0.0125);
+            a["attached"] = json!(["p2_0_b"]);
+            b["attached_to"] = json!("p1_0_a");
+            let (mut st, statics) = line_from(&profile.to_string(), epoch, &[("p1_0_a", a), ("p2_0_b", b)]);
+            let (host, hero) = (idx(&st, "p1_0_a"), idx(&st, "p2_0_b"));
+            st.round = 2;
+            reinforcement_round_start(&statics, &board, seams, &mut st);
+            let offered = squad_up && !hero_up && epoch >= 275;
+            assert_eq!(st.dormant[host], offered, "epoch {epoch}, Stalkers {squad_up}, Handler {hero_up}");
+            assert_eq!(st.attached_to[hero], Some(host));
+            assert_eq!(st.attached[host], [hero]);
+            if !offered {
+                continue;
+            }
+            assert_eq!(st.earliest_arrival_round[host], 3);
+            st.round = 3;
+            let mut blocked = st.clone();
+            reinforcement_round_start(&statics, &board_of_size([0.2, 0.2]), seams, &mut blocked);
+            assert!(blocked.dormant[host]);
+            assert_eq!(blocked.earliest_arrival_round[host], -1);
+            assert_eq!(blocked.attached_to[hero], Some(host));
+            assert_eq!(blocked.attached[host], [hero]);
+            reinforcement_round_start(&statics, &board, seams, &mut st);
+            assert_eq!(st.alive[host], 10);
+            assert_eq!(st.positions[host].len(), 10);
+            assert_eq!(st.alive[hero], 0);
+            assert!(st.positions[hero].is_empty());
+            assert_eq!(st.attached_to[hero], None);
+            assert!(st.attached[host].is_empty());
+        }
     }
 }
