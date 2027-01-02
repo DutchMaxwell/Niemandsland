@@ -80,6 +80,26 @@ func _list(title: String, unit_name: String) -> Dictionary:
 				"range": 24, "attacks": 1, "count": 1, "specialRules": []}]}]}
 
 
+func test_ctrl_z_restores_the_spot_vanguard_measures_from() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.table_feet(Vector2(4, 4))
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var u := _t.unit("gff", 1, "Raiders", 1, 3, 0.0, 0.0, {}, ["Vanguard"])
+	u.unit_properties["faction_folder"] = "dark_brothers"
+	_figures_on_the_table()
+	var n := _node(u)
+	var z := -12.0 * 0.0254 - SoloController.model_base_radius_m(u.models[0])
+	await _t.drop(u.models[0], Vector3(0, 0, z), absf(z) / 0.0254)
+	var deployed: Array = u.unit_properties[VanguardPlacement.FROM]
+	await _drag_many([n], 8.0)
+	assert_array(u.unit_properties[VanguardPlacement.FROM]).is_not_equal(deployed)
+	assert_str(_undo()).contains("Take back")
+	assert_array(u.unit_properties[VanguardPlacement.FROM]).is_equal(deployed)
+	# Six inches forward from the first deployment, over ten from the second.
+	await _t.drop(u.models[0], n.global_position + Vector3(0, 0, 6.0 * 0.0254), 6.0)
+	assert_bool(_has_line("Vanguard: Raiders takes its free")).override_failure_message(_t.toast_text()).is_true()
+
+
 func test_ctrl_z_after_a_load_leaves_the_loaded_table_alone() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0)
@@ -141,6 +161,32 @@ func test_replacing_one_list_keeps_the_other_seats_history() -> void:
 	assert_bool(turned_to != turned_from).override_failure_message("fixture: the foe did not turn").is_true()
 	assert_str(_undo()).override_failure_message("Ctrl+Z took back a move of the replaced list").is_equal("")
 	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()
+
+
+func test_start_keeps_the_deployed_facing_but_a_wood_can_still_turn_back() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.table_feet(Vector2(4, 4))
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, -15.0)
+	_t.unit("gf", 2, "Foe", 1, 12, 0.0, 15.0)
+	_figures_on_the_table()
+	var wood: Node3D = _t.main.object_manager.spawn_sandbox_terrain(
+		"forest_small", ObjectManager.SandboxPropKind.FOREST, Vector3.ZERO, false)
+	var before := wood.rotation.y
+	_rotate(wood, 0.3)
+	var figure := _node(mine)
+	_rotate(figure, 0.6)
+	var facing := figure.rotation.y
+	_rotate(figure, 0.2)
+	assert_str(_undo()).starts_with("Rotate")
+	assert_float(figure.rotation.y).is_equal_approx(facing, 0.0001)
+	assert_bool(_t.main.undo_manager.can_redo()).is_true()
+	await _t.press_start()
+	assert_int(_t.main.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_bool(_t.main.undo_manager.can_redo()).is_false()
+	assert_str(_undo()).starts_with("Rotate")
+	assert_float(figure.rotation.y).is_equal_approx(facing, 0.0001)
+	assert_float(wood.rotation.y).is_equal_approx(before, 0.0001)
 
 
 func test_a_mixed_rotation_keeps_the_survivor_when_one_army_is_replaced() -> void:

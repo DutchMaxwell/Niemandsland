@@ -106,12 +106,12 @@ func place_lamp(context: DressContext, at: Vector2, doors: Array[Dictionary]) ->
 			spots = [face, face + Vector2(o3.x, o3.z).normalized() * 0.205]
 		elif p != at and (context.top_in(_cx(context, p.x), _cx(context, p.y, true)) > 0.0):
 			continue  # a moved post must still stand on the ground
-		if doors.all(
-			func(z: Dictionary) -> bool:
-				return spots.all(
-					func(q: Vector2) -> bool: return not _in_door(z, q, LAMP_RADIUS_IN)
-				)
-		):
+		var clear := not BoardgenDressRules.in_ladder_strip(context, lamp)
+		for z: Dictionary in doors:
+			for q: Vector2 in spots:
+				if _in_door(z, q, LAMP_RADIUS_IN):
+					clear = false
+		if clear:
 			return lamp
 	return null
 
