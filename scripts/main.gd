@@ -1933,7 +1933,7 @@ func _solo_try_coordinate_ai(bearer: GameUnit) -> void:
 	var receiver: GameUnit = solo_controller.coordinate_candidate(bearer, offered)
 	if receiver == null or solo_controller.coordinate_hand_off(bearer, offered, receiver, true).is_empty():
 		return
-	var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
+	var gap: float = solo_controller.coordinate_distance_in(bearer, receiver)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
@@ -2169,7 +2169,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit, agreed := false
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
 	if battle_log != null:
-		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
+		var gap: float = solo_controller.coordinate_distance_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Coordinate: %s hands off to %s (%.1f\") — %s activates immediately" % [
 				bearer.get_name(), receiver.get_name(), gap, receiver.get_name()])
@@ -5800,6 +5800,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# unbounded range makes this a pure LOS test; the decision gates range separately. It rides the
 		# volumetric migration for free: _solo_sighted_count is the migrated per-model query, so the AI
 		# already judges real heights here — and keeps the per-model reading NML-967 insisted on.
+		solo_controller.range_view = _solo_los_blockers
 		solo_controller.unit_los_checker = func(s: GameUnit, t: GameUnit) -> bool:
 			return _solo_sighted_count(s, t, SOLO_LOS_UNBOUNDED_RANGE_IN) > 0
 		solo_controller.sight_revision = func() -> Array:   # the AI's snapshots reuse sight answers until this moves
@@ -7542,7 +7543,7 @@ func _solo_ai_cast_pools(report: Dictionary) -> void:
 		var pools: Array = []
 		var has_tokens := false
 		for slot in foes:
-			var raw: Array = solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null)
+			var raw: Array = solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null, {}, cast["caster"])
 			var capped: Array = CoreActivation.cap_interference_helpers(spell_name, kind, targets, raw)
 			pools.append([int(slot), capped])
 			if not raw.is_empty():
@@ -8470,17 +8471,7 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 ## A unit and its joined heroes as `NmlSight.sighted`'s snapshot rows: per standing model its `sight_row`, its facing and
 ## its place in the chain (0 = the unit, k = its k-th joined hero).
 func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
-	var rows := PackedFloat64Array()
-	var chain: Array = [unit] + unit.get_attached_heroes()
-	for k in chain.size():
-		if chain[k] == null:
-			continue
-		for m in (chain[k] as GameUnit).get_alive_models():
-			var node: Node3D = (m as ModelInstance).node
-			if node != null and is_instance_valid(node):
-				rows.append_array(SoloController.sight_row(m))
-				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
-	return rows
+	return SoloController.range_rows(unit)
 
 
 ## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): true when `member`'s own models cannot reach the target but the old host+hero
@@ -12037,7 +12028,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var price: Array = CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold]
 	cast["lent"] = price.slice(1)
 	var priced := CoreActivation.left_after(price)
-	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced)
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null, priced, member)
 	var own_has_left := _solo_side_has_caster_tokens(own_slot, priced)
 	var pool := 0
 	for h in helpers:
@@ -12064,7 +12055,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			if p_slot == own_slot:
 				continue
 			_solo_log_shaken_lenders(p_slot)
-			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced)
+			var p_helpers: Array = solo_controller._aura_casters(p_slot, unit, null, priced, member)
 			var p_pool := 0
 			for h in p_helpers:
 				p_pool += int((h as Dictionary)["tokens"])
@@ -12098,7 +12089,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
 		var ai_helpers: Array = CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets,
-			solo_controller._aura_casters(solo_controller.ai_slot, unit, null))
+			solo_controller._aura_casters(solo_controller.ai_slot, unit, null, {}, member))
 		var ai_pool := 0
 		for h in ai_helpers:
 			ai_pool += int((h as Dictionary)["tokens"])
@@ -12111,7 +12102,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true])
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot),
-			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null))])
+			CoreActivation.cap_interference_helpers(spell_name, effect_kind, targets, solo_controller._aura_casters(int(slot), unit, null, {}, member))])
 		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	# GF 3.6.1 pp. 1-2 Caster(X): the rules core rules on the payment and names the debits; this caller applies them to the
 	# units and broadcasts each payer. The session board was captured before this payment, so the core pays it once there too.
